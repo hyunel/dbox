@@ -1,0 +1,11 @@
+{
+  "description": "Host CUDA Toolkit (mounted when --gpu is enabled)",
+  "requires_gpu": true,
+  "dirs": [
+    { "host": "/usr/local/cuda", "target": "/opt/tools/cuda" }
+  ],
+  "env": {
+    "CUDA_HOME": "/opt/tools/cuda",
+    "LD_LIBRARY_PATH": "/opt/tools/cuda/lib64"
+  }
+}

@@ -118,6 +118,7 @@ class EnvConfig:
     tools: list[str] = field(default_factory=list)
     env: dict[str, str] = field(default_factory=dict)
     gui: bool = False
+    gpu: str = ""
     mount_cwd: bool = True
 
     NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,47}$")
@@ -153,6 +154,7 @@ class EnvConfig:
             tools=list(data.get("tools", [])),
             env=dict(data.get("env", {})),
             gui=bool(data.get("gui", False)),
+            gpu=str(data.get("gpu", "")),
             mount_cwd=bool(data.get("mount_cwd", True)),
         )
 
@@ -178,6 +180,7 @@ class EnvConfig:
             "tools": list(self.tools),
             "env": dict(self.env),
             "gui": self.gui,
+            "gpu": self.gpu,
             "mount_cwd": self.mount_cwd,
         }
 
@@ -213,6 +216,8 @@ class EnvConfig:
             val = getattr(args, field_name)
             if val is not None:
                 setattr(self, field_name, val)
+        if args.gpu is not None:
+            self.gpu = "" if args.gpu.lower() in ("none", "off", "false", "") else args.gpu
 
         if getattr(args, "clear_mounts", False):
             self.mounts.clear()

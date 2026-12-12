@@ -378,6 +378,8 @@ class AppContainerRunner(BaseContainerRunner):
 
         if cfg.gui or comp.enable_gui:
             self._append_gui_flags(cmd, self.env_store.run_dir(cfg.name))
+        if cfg.gpu:
+            self._append_gpu_flags(cmd, cfg.gpu)
 
         env_vars = {
             "TZ": cfg.locale.tz,
@@ -415,6 +417,13 @@ class AppContainerRunner(BaseContainerRunner):
         except ValueError:
             target = host_wd.as_posix()
         return f"{host_wd}:{target}", target
+
+    def _append_gpu_flags(self, cmd: list[str], gpu_spec: str) -> None:
+        if self.engine.binary == "podman":
+            cmd += ["--device", f"nvidia.com/gpu={gpu_spec}"]
+        else:
+            cmd += ["--gpus", gpu_spec]
+        cmd += ["-e", "NVIDIA_DRIVER_CAPABILITIES=compute,utility"]
 
     @staticmethod
     def _append_gui_flags(cmd: list[str], run_dir: Path) -> None:

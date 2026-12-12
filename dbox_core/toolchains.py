@@ -192,6 +192,9 @@ class ToolchainRegistry:
                     Console.warn(f"Toolchain recipe or binary '{name}' not found; skipping.")
                 continue
 
+            if recipe.get("requires_gpu") and not cfg.gpu:
+                continue
+
             matched = False
             if is_linux_host:
                 matched = any(resolver.resolve(recipe, collector) for resolver in self.resolvers)

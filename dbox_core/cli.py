@@ -227,6 +227,15 @@ class DboxApp:
         self._print_table([("COMMAND", "bold yellow"), ("EXEC", ""), ("ENVIRONMENTS", "cyan")], rows)
 
     @staticmethod
+    def _parse_bool(value: str) -> bool:
+        v = value.lower()
+        if v in ("1", "true", "on", "yes"):
+            return True
+        if v in ("0", "false", "off", "no", "none"):
+            return False
+        raise argparse.ArgumentTypeError(f"Expected on/off (or true/false), got '{value}'.")
+
+    @staticmethod
     def _add_env_flags(p: argparse.ArgumentParser) -> None:
         for flag, help_text in (
             ("--tz", "Timezone (e.g. America/Los_Angeles)"),
@@ -252,10 +261,9 @@ class DboxApp:
             ("--env", "Extra env var (KEY=VALUE)"),
         ):
             p.add_argument(flag, action="append", help=help_text)
-        p.add_argument("--gui", dest="gui", action="store_true", default=None, help="Enable X11/Wayland GUI")
-        p.add_argument("--no-gui", dest="gui", action="store_false", help="Disable GUI")
-        p.add_argument("--mount-cwd", dest="mount_cwd", action="store_true", default=None, help="Auto-mount $PWD")
-        p.add_argument("--no-mount-cwd", dest="mount_cwd", action="store_false", help="Do not auto-mount $PWD")
+        p.add_argument("--gui", nargs="?", const=True, default=None, type=DboxApp._parse_bool, metavar="on|off", help="X11/Wayland GUI (on/off)")
+        p.add_argument("--gpu", nargs="?", const="all", default=None, metavar="all|0|none", help="NVIDIA GPU passthrough (all, 0, none)")
+        p.add_argument("--mount-cwd", nargs="?", const=True, default=None, type=DboxApp._parse_bool, metavar="on|off", help="Auto-mount $PWD (on/off)")
 
     @staticmethod
     def _add_exec_flags(p: argparse.ArgumentParser) -> None:

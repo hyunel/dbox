@@ -112,7 +112,7 @@ DBOX_ENV=us curl -s https://ipinfo.io/timezone   # direct override
 - Network: `--proxy <url|none>`, `--socks-udp udp|tcp`, `--dns <ip|auto>`
 - Locale: `--tz <zone>`, `--lang <locale>`, `--language <langs>`
 - Fingerprints: `--hostname`, `--user`, `--machine-id`, `--mac`, `--cpus`, `--memory`, `--shm-size`
-- Mounts & Tools: `--toolchain <name>`, `--tool <cmd|path>`, `--mount <host:container[:ro]>`, `--env KEY=VAL`, `--gui`
+- Mounts & Tools: `--toolchain <name>`, `--tool <cmd|path>`, `--mount <host:container[:ro]>`, `--env KEY=VAL`, `--gui [on|off]`, `--gpu [all|0|none]`, `--mount-cwd [on|off]`
 
 **Custom toolchain recipes (`~/.dbox/toolchains/*.json`):**
 
