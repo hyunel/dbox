@@ -36,6 +36,8 @@ class EnvPicker:
             tty_in = open("/dev/tty", "r", encoding="utf-8")
             tty_out = open("/dev/tty", "w", encoding="utf-8")
         except OSError as exc:
+            if len(envs) == 1:
+                return envs[0]
             raise DboxError(
                 f"'{alias}' is bound to multiple envs ({', '.join(envs)}), "
                 "but no TTY is available. Set DBOX_ENV=<name|host> to select one."
@@ -130,8 +132,6 @@ class CommandDispatcher:
         override = os.environ.get("DBOX_ENV", "").lower()
         if override in (HOST_ENV, "none", "direct"):
             chosen = HOST_ENV
-        elif len(entry.envs) == 1:
-            chosen = entry.envs[0]
         else:
             chosen = self.picker.select(alias, entry.envs, entry.last_env)
         self.binding_store.record_last_env(alias, chosen)
