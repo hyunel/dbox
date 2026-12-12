@@ -61,12 +61,18 @@ class ContainerEngine:
         if res.returncode != 0:
             raise DboxError(f"Failed to commit image '{target_image}': {res.stderr.strip()}")
 
-    def build(self, context_dir: Path, tag: str, no_cache: bool = False, base_image: str | None = None) -> None:
+    def build(
+        self,
+        context_dir: Path,
+        tag: str,
+        no_cache: bool = False,
+        build_args: list[str] | None = None,
+    ) -> None:
         cmd = [self.binary, "build", "-t", tag]
         if no_cache:
             cmd.append("--no-cache")
-        if base_image:
-            cmd += ["--build-arg", f"BASE_IMAGE={base_image}"]
+        for arg in build_args or []:
+            cmd += ["--build-arg", arg]
         for var in ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"):
             if os.environ.get(var):
                 cmd += ["--build-arg", f"{var}={os.environ[var]}"]

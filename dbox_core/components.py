@@ -85,7 +85,7 @@ class ComponentRegistry:
                 continue
             dest_dir = self.install_dir(name)
             for m in meta.get("mounts", []):
-                host_path = dest_dir / m["src"]
+                host_path = (dest_dir / m["src"]).resolve()
                 if host_path.exists():
                     mode = m.get("mode", "ro")
                     att.mounts.append(f"{host_path}:{m['target']}:{mode}")

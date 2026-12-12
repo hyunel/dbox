@@ -59,7 +59,7 @@ class DboxApp:
         if not self.paths.dockerfile.exists():
             raise DboxError(f"Dockerfile not found at {self.paths.dockerfile}")
         Console.info(f"Building '{self.paths.base_image}' via {self.engine.binary} ...")
-        self.engine.build(self.paths.project_dir, self.paths.base_image, args.no_cache, args.base_image)
+        self.engine.build(self.paths.project_dir, self.paths.base_image, args.no_cache, args.build_arg)
         Console.info(f"Base image '{self.paths.base_image}' is ready.")
 
     def _cmd_install_shell(self, args: argparse.Namespace) -> None:
@@ -197,7 +197,7 @@ class DboxApp:
         if not args.name:
             raise DboxError(f"Specify a component name for `dbox component {args.action} <name>`.")
         if args.action == "install":
-            self.components.install(args.name, lambda src, tag: self.engine.build(src, tag))
+            self.components.install(args.name, self.engine.build)
             Console.info(f"Installed component '{args.name}'.")
         elif args.action == "rm":
             self.components.remove(args.name, self.engine.rmi_force)
@@ -267,7 +267,7 @@ class DboxApp:
 
         p_init = sub.add_parser("init", help="Build base image")
         p_init.add_argument("--no-cache", action="store_true")
-        p_init.add_argument("--base-image", help="Override base distro image")
+        p_init.add_argument("--build-arg", action="append", help="Docker build-arg (KEY=VALUE, e.g. APT_MIRROR=..., BASE_IMAGE=...)")
         p_init.set_defaults(handler=self._cmd_init)
 
         p_sh = sub.add_parser("install-shell", help="Configure PATH in ~/.bashrc or ~/.zshrc")
