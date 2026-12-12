@@ -13,7 +13,7 @@ from rich.table import Table
 from .components import ComponentRegistry
 from .dispatcher import CommandDispatcher, EnvPicker
 from .models import Console, DboxError, EnvConfig
-from .runtime import AppContainerRunner, ContainerEngine, NetworkAnchorRunner
+from .runtime import AppContainerRunner, ContainerEngine, NetworkAnchorRunner, UnixSocketProxyTransport
 from .store import BindingStore, DboxPaths, EnvStore
 from .toolchains import ToolchainRegistry
 
@@ -38,6 +38,9 @@ class DboxApp:
             # Bypass argparse for bound shims so flags like --help/--version forward verbatim
             if len(argv) >= 2 and argv[0] == "_dispatch":
                 return self.dispatcher.dispatch(argv[1], argv[2:])
+            if len(argv) == 4 and argv[0] == "_bridge":
+                UnixSocketProxyTransport.serve_bridge(argv[1], argv[2], int(argv[3]))
+                return 0
             args = self._build_parser().parse_args(argv)
             rc = args.handler(args)
             return rc if isinstance(rc, int) else 0

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import platform
 import shutil
@@ -110,18 +111,28 @@ class UnixSocketProxyTransport(BaseProxyTransport):
     def __init__(self, run_dir: Path) -> None:
         super().__init__(run_dir)
         self.sock_file = run_dir / "proxy.sock"
-        self.pid_file = run_dir / "socat.pid"
+        self.pid_file = run_dir / "bridge.pid"
+
+    def _is_pid_alive(self) -> bool:
+        if not self.pid_file.exists():
+            return False
+        try:
+            os.kill(int(self.pid_file.read_text().strip()), 0)
+            return True
+        except (ValueError, ProcessLookupError, PermissionError):
+            return False
 
     def is_healthy(self, proxy: ProxyConfig) -> bool:
-        return not proxy.is_enabled or self.sock_file.exists()
+        return not proxy.is_enabled or (self.sock_file.exists() and self._is_pid_alive())
 
     def cleanup(self) -> None:
-        if self.pid_file.exists():
-            try:
-                os.kill(int(self.pid_file.read_text().strip()), signal.SIGTERM)
-            except (ValueError, ProcessLookupError, PermissionError):
-                pass
-            self.pid_file.unlink(missing_ok=True)
+        for pf in (self.pid_file, self.run_dir / "socat.pid"):
+            if pf.exists():
+                try:
+                    os.kill(int(pf.read_text().strip()), signal.SIGTERM)
+                except (ValueError, ProcessLookupError, PermissionError):
+                    pass
+                pf.unlink(missing_ok=True)
         self.sock_file.unlink(missing_ok=True)
         self.ready_file.unlink(missing_ok=True)
 
@@ -131,22 +142,64 @@ class UnixSocketProxyTransport(BaseProxyTransport):
             return
         self.run_dir.mkdir(parents=True, exist_ok=True)
         proc = subprocess.Popen(
-            ["socat", f"UNIX-LISTEN:{self.sock_file},fork,mode=0660", f"TCP:{proxy.host}:{proxy.port}"],
+            [sys.executable, "-m", "dbox_core", "_bridge", str(self.sock_file), proxy.host, str(proxy.port)],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
         self.pid_file.write_text(str(proc.pid), encoding="utf-8")
-        for _ in range(40):
+        for _ in range(60):
             if self.sock_file.exists():
                 return
             if proc.poll() is not None:
-                raise DboxError(f"Failed to start host socat proxy bridge to {proxy.host}:{proxy.port}.")
+                raise DboxError(f"Failed to start proxy bridge to {proxy.host}:{proxy.port}.")
             time.sleep(0.05)
         raise DboxError(f"Timed out waiting for proxy socket {self.sock_file}.")
 
     def flags(self, proxy: ProxyConfig) -> list[str]:
         return ["--network", "none", "-e", "DBOX_PROXY_TRANSPORT=unix"]
+
+    @staticmethod
+    def serve_bridge(sock_path: str, host: str, port: int) -> None:
+        sock = Path(sock_path)
+        sock.unlink(missing_ok=True)
+
+        async def pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            try:
+                while data := await reader.read(65536):
+                    writer.write(data)
+                    await writer.drain()
+            except OSError:
+                pass
+            finally:
+                try:
+                    writer.close()
+                except OSError:
+                    pass
+
+        async def handle(u_reader: asyncio.StreamReader, u_writer: asyncio.StreamWriter) -> None:
+            try:
+                t_reader, t_writer = await asyncio.open_connection(host, port)
+            except OSError:
+                u_writer.close()
+                return
+            await asyncio.gather(pipe(u_reader, t_writer), pipe(t_reader, u_writer), return_exceptions=True)
+
+        async def main() -> None:
+            server = await asyncio.start_unix_server(handle, path=str(sock))
+            sock.chmod(0o660)
+            stop = asyncio.Event()
+            loop = asyncio.get_running_loop()
+            for sig in (signal.SIGTERM, signal.SIGINT):
+                loop.add_signal_handler(sig, stop.set)
+            try:
+                await stop.wait()
+            finally:
+                server.close()
+                await server.wait_closed()
+                sock.unlink(missing_ok=True)
+
+        asyncio.run(main())
 
 
 class HostGatewayProxyTransport(BaseProxyTransport):
