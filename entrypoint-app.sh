@@ -72,6 +72,7 @@ unset DBOX_USER DBOX_UID DBOX_GID DBOX_PROXY_MODE DBOX_DNS DBOX_ENV container
 export HOME="${_HOME}"
 export USER="${_USER}"
 export LOGNAME="${_USER}"
+export BROWSER="/usr/local/bin/xdg-open"
 export PATH="${_HOME}/.local/bin:${_HOME}/.npm-global/bin:${_HOME}/.bun/bin:${_HOME}/.cargo/bin${_TOOL_PATHS:+:${_TOOL_PATHS}}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 if [ "$#" -eq 0 ]; then

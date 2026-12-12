@@ -41,7 +41,9 @@ RUN case "${TARGETARCH}" in \
 
 COPY entrypoint-net.sh /usr/local/bin/dbox-entrypoint-net
 COPY entrypoint-app.sh /usr/local/bin/dbox-entrypoint-app
-RUN chmod +x /usr/local/bin/dbox-entrypoint-net /usr/local/bin/dbox-entrypoint-app
+COPY dbox-open.sh /usr/local/bin/xdg-open
+RUN chmod +x /usr/local/bin/dbox-entrypoint-net /usr/local/bin/dbox-entrypoint-app /usr/local/bin/xdg-open \
+    && ln -sfn /usr/local/bin/xdg-open /usr/local/bin/open
 
 ENTRYPOINT ["/usr/local/bin/dbox-entrypoint-app"]
 CMD ["/bin/bash"]

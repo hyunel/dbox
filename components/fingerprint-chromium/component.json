@@ -1,0 +1,12 @@
+{
+  "name": "fingerprint-chromium",
+  "description": "adryfish/fingerprint-chromium browser for isolated sandbox URL opening",
+  "auto_attach": true,
+  "gui": true,
+  "install_script": "install.sh",
+  "image_tag": "dbox-comp-fingerprint-chromium:latest",
+  "mounts": [
+    { "src": "bin", "target": "/opt/components/browser/bin", "mode": "ro" },
+    { "src": "open.sh", "target": "/opt/components/browser/open", "mode": "ro" }
+  ]
+}

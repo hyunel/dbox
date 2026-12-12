@@ -10,6 +10,7 @@ import time
 from abc import ABC, abstractmethod
 from pathlib import Path
 
+from .components import ComponentRegistry
 from .models import Console, DboxError, EnvConfig, ProxyConfig
 from .store import DboxPaths, EnvStore
 from .toolchains import ToolchainRegistry
@@ -252,10 +253,12 @@ class AppContainerRunner(BaseContainerRunner):
         env_store: EnvStore,
         anchor: NetworkAnchorRunner,
         toolchains: ToolchainRegistry,
+        components: ComponentRegistry | None = None,
     ) -> None:
         super().__init__(paths, engine, env_store)
         self.anchor = anchor
         self.toolchains = toolchains
+        self.components = components or ComponentRegistry(paths)
 
     def build_command(
         self,
@@ -302,10 +305,11 @@ class AppContainerRunner(BaseContainerRunner):
         cmd += ["-w", target_cwd]
 
         tc_result = self.toolchains.resolve_for_env(cfg)
-        for m in [*(os.path.expanduser(x) for x in cfg.mounts), *tc_result.mounts]:
+        comp = self.components.resolve_for_env(cfg, self.engine.image_exists)
+        for m in [*(os.path.expanduser(x) for x in cfg.mounts), *tc_result.mounts, *comp.mounts]:
             cmd += ["-v", m]
 
-        if cfg.gui:
+        if cfg.gui or comp.enable_gui:
             self._append_gui_flags(cmd)
 
         env_vars = {
@@ -321,12 +325,13 @@ class AppContainerRunner(BaseContainerRunner):
             "DBOX_PROXY_MODE": cfg.proxy.mode,
             "DBOX_DNS": cfg.proxy.dns,
             **tc_result.env,
+            **comp.env,
             **cfg.env,
         }
         for k, v in env_vars.items():
             cmd += ["-e", f"{k}={v}"]
 
-        return [*cmd, cfg.image, *command]
+        return [*cmd, comp.image_override or cfg.image, *command]
 
     @staticmethod
     def _resolve_cwd_mount(host_wd: Path, chome: str, home_dir: Path, explicit: bool) -> tuple[str | None, str]:

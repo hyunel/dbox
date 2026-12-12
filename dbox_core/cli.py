@@ -10,6 +10,7 @@ from rich import box
 from rich.syntax import Syntax
 from rich.table import Table
 
+from .components import ComponentRegistry
 from .dispatcher import CommandDispatcher, EnvPicker
 from .models import Console, DboxError, EnvConfig
 from .runtime import AppContainerRunner, ContainerEngine, NetworkAnchorRunner
@@ -24,8 +25,11 @@ class DboxApp:
         self.env_store = EnvStore(self.paths)
         self.binding_store = BindingStore(self.paths)
         self.toolchains = ToolchainRegistry(self.paths)
+        self.components = ComponentRegistry(self.paths)
         self.anchor = NetworkAnchorRunner(self.paths, self.engine, self.env_store)
-        self.app_runner = AppContainerRunner(self.paths, self.engine, self.env_store, self.anchor, self.toolchains)
+        self.app_runner = AppContainerRunner(
+            self.paths, self.engine, self.env_store, self.anchor, self.toolchains, self.components
+        )
         self.dispatcher = CommandDispatcher(self.binding_store, EnvPicker(self.env_store, self.anchor), self.app_runner)
 
     def run(self, argv: list[str] | None = None) -> int:
@@ -177,6 +181,28 @@ class DboxApp:
         self._print_table([("TOOLCHAIN", "bold"), ("SOURCE", ""), ("CACHES", "cyan"), ("DESCRIPTION", "")], rows)
         Console.out.print(f"[dim]Custom recipes:[/dim] {self.paths.user_toolchains_dir}\n[dim]Shared caches: [/dim] {self.paths.cache_dir}")
 
+    def _cmd_component(self, args: argparse.Namespace) -> None:
+        if args.action == "ls":
+            discovered = self.components.discover()
+            if not discovered:
+                Console.info("No components available.")
+                return
+            rows = []
+            for name in sorted(discovered):
+                _, meta = self.components.load_meta(name)
+                status = "[green]● installed[/green]" if self.components.is_installed(name) else "[dim]○ available[/dim]"
+                rows.append([name, status, meta.get("description", "")])
+            self._print_table([("COMPONENT", "bold"), ("STATUS", ""), ("DESCRIPTION", "")], rows)
+            return
+        if not args.name:
+            raise DboxError(f"Specify a component name for `dbox component {args.action} <name>`.")
+        if args.action == "install":
+            self.components.install(args.name, lambda src, tag: self.engine.build(src, tag))
+            Console.info(f"Installed component '{args.name}'.")
+        elif args.action == "rm":
+            self.components.remove(args.name, self.engine.rmi_force)
+            Console.info(f"Removed component '{args.name}'.")
+
     def _cmd_bind(self, args: argparse.Namespace) -> None:
         self.env_store.load(args.env)
         real_cmd = args.command[1:] if args.command and args.command[0] == "--" else args.command
@@ -284,6 +310,11 @@ class DboxApp:
         p_shell = sub.add_parser("shell", help="Open interactive shell")
         self._add_exec_flags(p_shell)
         p_shell.set_defaults(handler=self._cmd_shell)
+
+        p_comp = sub.add_parser("component", help="Manage optional components (ls, install, rm)")
+        p_comp.add_argument("action", choices=["ls", "install", "rm"])
+        p_comp.add_argument("name", nargs="?")
+        p_comp.set_defaults(handler=self._cmd_component)
 
         p_bind = sub.add_parser("bind", help="Bind command to environment")
         p_bind.add_argument("alias")
