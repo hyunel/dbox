@@ -38,6 +38,9 @@ ARGS=(
 [ -n "${FINGERPRINT_PLATFORM:-}" ] && ARGS+=("--fingerprint-platform=${FINGERPRINT_PLATFORM}")
 [ -n "${WM_CLASS:-}" ] && ARGS+=("--class=${WM_CLASS}")
 [ -n "${TZ:-}" ] && ARGS+=("--timezone=${TZ}")
+if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+    ARGS+=("--enable-wayland-ime" "--wayland-text-input-version=3")
+fi
 
 if [ "${FOREGROUND}" = "1" ]; then
     exec "${CHROME_BIN}" "${ARGS[@]}" "$@"
