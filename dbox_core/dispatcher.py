@@ -17,7 +17,7 @@ class EnvPicker:
         self.env_store = env_store
         self.anchor = anchor
 
-    def select(self, alias: str, envs: list[str]) -> str:
+    def select(self, alias: str, envs: list[str], default_env: str = "") -> str:
         override = os.environ.get("DBOX_ENV")
         if override:
             if override in envs:
@@ -51,15 +51,18 @@ class EnvPicker:
             table.add_column("LANG")
             table.add_column("PROXY", style="dim")
 
+            default_idx = (envs.index(default_env) + 1) if default_env in envs else 1
             for idx, name in enumerate(envs, 1):
                 cfg = self.env_store.load(name)
                 dot = "[green]●[/green]" if self.anchor.is_running(name) else "[dim]○[/dim]"
-                table.add_row(str(idx), f"{dot} {name}", cfg.locale.tz, cfg.locale.lang, cfg.proxy.raw)
+                num = f"*{idx}" if idx == default_idx else str(idx)
+                table.add_row(num, f"{dot} {name}", cfg.locale.tz, cfg.locale.lang, cfg.proxy.raw)
 
             tty.print()
             tty.print(table)
+            default_name = envs[default_idx - 1]
             while True:
-                tty.print(f"[dim]Choice [1-{len(envs)}, default 1, q to cancel]:[/dim] ", end="")
+                tty.print(f"[dim]Choice [1-{len(envs)}, default {default_idx} ({default_name}), q to cancel]:[/dim] ", end="")
                 tty_out.flush()
                 line = tty_in.readline()
                 if not line:
@@ -68,7 +71,7 @@ class EnvPicker:
                 if ans in ("q", "quit"):
                     sys.exit(130)
                 if ans == "":
-                    return envs[0]
+                    return default_name
                 if ans.isdigit() and 1 <= int(ans) <= len(envs):
                     return envs[int(ans) - 1]
                 if ans in envs:
@@ -98,5 +101,6 @@ class CommandDispatcher:
         entry = bindings.get(alias)
         if not entry or not entry.envs:
             raise DboxError(f"No binding found for '{alias}'.")
-        chosen = entry.envs[0] if len(entry.envs) == 1 else self.picker.select(alias, entry.envs)
+        chosen = entry.envs[0] if len(entry.envs) == 1 else self.picker.select(alias, entry.envs, entry.last_env)
+        self.binding_store.record_last_env(alias, chosen)
         return self.app_runner.run(chosen, list(entry.command) + list(extra_args))

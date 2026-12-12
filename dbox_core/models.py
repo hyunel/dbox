@@ -239,6 +239,7 @@ class BindingEntry:
     alias: str
     envs: list[str]
     command: list[str]
+    last_env: str = ""
 
     ALIAS_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$")
 
@@ -248,8 +249,16 @@ class BindingEntry:
             raise DboxError(f"Invalid command binding name '{alias}'.")
 
     def to_dict(self) -> dict[str, Any]:
-        return {"envs": list(self.envs), "command": list(self.command)}
+        data: dict[str, Any] = {"envs": list(self.envs), "command": list(self.command)}
+        if self.last_env:
+            data["last_env"] = self.last_env
+        return data
 
     @classmethod
     def from_dict(cls, alias: str, data: dict[str, Any]) -> BindingEntry:
-        return cls(alias, list(data.get("envs", [])), list(data.get("command", [alias])))
+        return cls(
+            alias,
+            list(data.get("envs", [])),
+            list(data.get("command", [alias])),
+            str(data.get("last_env", "")),
+        )

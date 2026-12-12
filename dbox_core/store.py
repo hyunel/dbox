@@ -163,6 +163,8 @@ class BindingStore(BaseStore):
             if env_name not in entry.envs:
                 raise DboxError(f"'{alias}' is not bound to environment '{env_name}'.")
             entry.envs.remove(env_name)
+            if entry.last_env == env_name:
+                entry.last_env = ""
             if entry.envs:
                 remaining = entry
             else:
@@ -179,11 +181,22 @@ class BindingStore(BaseStore):
             entry = bindings[alias]
             if env_name in entry.envs:
                 entry.envs.remove(env_name)
+                if entry.last_env == env_name:
+                    entry.last_env = ""
                 changed = True
                 if not entry.envs:
                     del bindings[alias]
         if changed:
             self.save_all(bindings)
+
+    def record_last_env(self, alias: str, env_name: str) -> None:
+        bindings = self.load_all()
+        entry = bindings.get(alias)
+        if not entry or entry.last_env == env_name:
+            return
+        entry.last_env = env_name
+        raw = {a: e.to_dict() for a, e in bindings.items()}
+        self._write_json(self.paths.bindings_file, raw)
 
     def sync_shims(self, bindings: dict[str, BindingEntry]) -> None:
         self.paths.bin_dir.mkdir(parents=True, exist_ok=True)
