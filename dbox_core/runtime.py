@@ -387,7 +387,9 @@ class AppContainerRunner(BaseContainerRunner):
     ) -> int:
         cfg = self.env_store.load(env_name)
         self.anchor.ensure_started(cfg)
-        return subprocess.run(self.build_command(cfg, command, workdir=workdir, no_cwd=no_cwd, as_root=as_root)).returncode
+        docker_cmd = self.build_command(cfg, command, workdir=workdir, no_cwd=no_cwd, as_root=as_root)
+        # Replace dbox process directly with container runtime so TTY & signals (Ctrl-C/SIGWINCH) pass through cleanly
+        os.execvp(docker_cmd[0], docker_cmd)
 
     def customize(self, env_name: str) -> str:
         cfg = self.env_store.load(env_name)
