@@ -377,7 +377,7 @@ class AppContainerRunner(BaseContainerRunner):
             cmd += ["-v", m]
 
         if cfg.gui or comp.enable_gui:
-            self._append_gui_flags(cmd)
+            self._append_gui_flags(cmd, self.env_store.run_dir(cfg.name))
 
         env_vars = {
             "TZ": cfg.locale.tz,
@@ -417,17 +417,23 @@ class AppContainerRunner(BaseContainerRunner):
         return f"{host_wd}:{target}", target
 
     @staticmethod
-    def _append_gui_flags(cmd: list[str]) -> None:
+    def _append_gui_flags(cmd: list[str], run_dir: Path) -> None:
         if display := os.environ.get("DISPLAY"):
             if shutil.which("xhost"):
                 subprocess.run(["xhost", "+local:"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             cmd += ["-e", f"DISPLAY={display}", "-v", "/tmp/.X11-unix:/tmp/.X11-unix:rw"]
         xdg_rt, wayland = os.environ.get("XDG_RUNTIME_DIR"), os.environ.get("WAYLAND_DISPLAY")
         if xdg_rt and wayland and (Path(xdg_rt) / wayland).exists():
+            # Pre-create user-owned XDG_RUNTIME_DIR (0700) so Wayland/GTK clients accept it
+            container_xdg = run_dir / "xdg-runtime"
+            container_xdg.mkdir(parents=True, exist_ok=True)
+            container_xdg.chmod(0o700)
             cmd += [
+                "-e", "XDG_SESSION_TYPE=wayland",
                 "-e", f"WAYLAND_DISPLAY={wayland}",
-                "-e", "XDG_RUNTIME_DIR=/tmp/xdg-runtime",
-                "-v", f"{xdg_rt}/{wayland}:/tmp/xdg-runtime/{wayland}",
+                "-e", "XDG_RUNTIME_DIR=/run/dbox-xdg",
+                "-v", f"{container_xdg}:/run/dbox-xdg",
+                "-v", f"{xdg_rt}/{wayland}:/run/dbox-xdg/{wayland}",
             ]
 
     def run(
