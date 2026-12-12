@@ -358,6 +358,8 @@ class AppContainerRunner(BaseContainerRunner):
     @staticmethod
     def _append_gui_flags(cmd: list[str]) -> None:
         if display := os.environ.get("DISPLAY"):
+            if shutil.which("xhost"):
+                subprocess.run(["xhost", "+local:"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             cmd += ["-e", f"DISPLAY={display}", "-v", "/tmp/.X11-unix:/tmp/.X11-unix:rw"]
         xdg_rt, wayland = os.environ.get("XDG_RUNTIME_DIR"), os.environ.get("WAYLAND_DISPLAY")
         if xdg_rt and wayland and (Path(xdg_rt) / wayland).exists():

@@ -25,6 +25,7 @@ ARGS=(
     "--lang=${LANG_CODE}"
     "--accept-lang=${ACCEPT_LANG}"
     "--disable-non-proxied-udp"
+    "--ozone-platform-hint=auto"
     "--no-sandbox"
     "--no-first-run"
 )
