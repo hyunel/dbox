@@ -1,8 +1,8 @@
 {
   "description": "Host Go SDK (via go env GOROOT)",
-  "dir_from_cmd": ["go", "env", "GOROOT"],
-  "fallback_dirs": ["/usr/local/go"],
-  "target": "/opt/tools/go",
+  "mounts": [
+    { "cmd": ["go", "env", "GOROOT"], "fallback": "/usr/local/go", "target": "/opt/tools/go" }
+  ],
   "env": {
     "GOROOT": "/opt/tools/go"
   },

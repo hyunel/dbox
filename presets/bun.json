@@ -1,6 +1,6 @@
 {
   "description": "Host Bun binary directory",
-  "dirs": [
+  "mounts": [
     { "host": "~/.bun/bin", "target": "/opt/tools/bun/bin" }
   ],
   "caches": [

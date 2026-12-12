@@ -1,4 +1,6 @@
 {
   "description": "Host Claude Code binary",
-  "bins": ["claude"]
+  "mounts": [
+    { "bin": "claude" }
+  ]
 }

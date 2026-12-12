@@ -6,7 +6,6 @@ import os
 import platform
 import shutil
 import subprocess
-from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -32,6 +31,15 @@ class HostLocator:
             return local_candidate.resolve()
         return None
 
+    @staticmethod
+    def resolve_path(spec: str) -> Path | None:
+        expanded = os.path.expanduser(spec)
+        if glob.has_magic(expanded):
+            matches = sorted(glob.glob(expanded), reverse=True)
+            return Path(matches[0]).resolve() if matches else None
+        path = Path(expanded)
+        return path.resolve() if path.exists() else None
+
 
 @dataclass
 class MountCollector:
@@ -45,7 +53,7 @@ class MountCollector:
             return self.container_home + target[1:]
         return target
 
-    def _add(self, host_path: Path, container_path: str, mode: str) -> bool:
+    def add(self, host_path: Path, container_path: str, mode: str = "ro") -> bool:
         container_path = self.expand_target(container_path)
         if container_path in self._seen_targets or not host_path.exists():
             return False
@@ -54,103 +62,61 @@ class MountCollector:
         return True
 
     def add_ro(self, host_path: Path, container_path: str) -> bool:
-        return self._add(host_path, container_path, "ro")
+        return self.add(host_path, container_path, "ro")
 
     def add_rw(self, host_path: Path, container_path: str) -> bool:
-        return self._add(host_path, container_path, "rw")
+        return self.add(host_path, container_path, "rw")
 
 
-class BaseMountResolver(ABC):
-    @abstractmethod
-    def resolve(self, recipe: dict[str, Any], collector: MountCollector) -> bool:
-        ...
-
-
-class BinariesResolver(BaseMountResolver):
-    def resolve(self, recipe: dict[str, Any], collector: MountCollector) -> bool:
+class MountResolver:
+    def resolve(self, entries: list[dict[str, Any]], collector: MountCollector, is_linux_host: bool) -> bool:
         matched = False
-        for name in recipe.get("bins", []):
-            path = HostLocator.find_command(name)
-            if path and collector.add_ro(path, f"/opt/tools/bin/{name}"):
+        for entry in entries:
+            target = entry.get("target", "")
+            mode = "rw" if entry.get("mode") == "rw" else "ro"
+
+            if not is_linux_host and not target.startswith("~"):
+                continue
+
+            host_path: Path | None = None
+            if "bin" in entry:
+                bpath = HostLocator.find_command(entry["bin"])
+                if entry.get("prefix"):
+                    host_path = bpath.parent.parent if bpath and bpath.parent.name == "bin" else None
+                else:
+                    host_path = bpath
+                    target = target or f"/opt/tools/bin/{entry['bin']}"
+            elif "cmd" in entry:
+                cmd_spec = entry["cmd"]
+                if cmd_spec and HostLocator.find_command(cmd_spec[0]):
+                    res = subprocess.run(cmd_spec, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+                    if res.returncode == 0 and res.stdout.strip():
+                        host_path = HostLocator.resolve_path(res.stdout.strip())
+            elif "host" in entry:
+                host_path = HostLocator.resolve_path(entry["host"])
+
+            if not host_path and entry.get("fallback"):
+                fallbacks = entry["fallback"] if isinstance(entry["fallback"], list) else [entry["fallback"]]
+                for fb in fallbacks:
+                    host_path = HostLocator.resolve_path(fb)
+                    if host_path:
+                        break
+
+            if host_path and target and collector.add(host_path, target, mode):
                 matched = True
         return matched
 
 
-class DirectoriesResolver(BaseMountResolver):
-    def resolve(self, recipe: dict[str, Any], collector: MountCollector) -> bool:
-        matched = False
-        for entry in recipe.get("dirs", []):
-            host_dir = Path(os.path.expanduser(entry["host"])).resolve()
-            add = collector.add_rw if entry.get("mode") == "rw" else collector.add_ro
-            if host_dir.is_dir() and add(host_dir, entry["target"]):
-                matched = True
-        return matched
-
-
-class FilesResolver(BaseMountResolver):
-    def resolve(self, recipe: dict[str, Any], collector: MountCollector) -> bool:
-        matched = False
-        for entry in recipe.get("files", []):
-            host_file = Path(os.path.expanduser(entry["host"])).resolve()
-            add = collector.add_rw if entry.get("mode") == "rw" else collector.add_ro
-            if host_file.is_file() and add(host_file, entry["target"]):
-                matched = True
-        return matched
-
-
-class PrefixFromBinResolver(BaseMountResolver):
-    def resolve(self, recipe: dict[str, Any], collector: MountCollector) -> bool:
-        if "prefix_from_bin" not in recipe or "target" not in recipe:
-            return False
-        prefix: Path | None = None
-        bpath = HostLocator.find_command(recipe["prefix_from_bin"])
-        if bpath and bpath.parent.name == "bin":
-            prefix = bpath.parent.parent
-        if not prefix and recipe.get("fallback_glob"):
-            candidates = sorted(
-                glob.glob(os.path.expanduser(recipe["fallback_glob"])),
-                reverse=True,
-            )
-            if candidates:
-                prefix = Path(candidates[0]).resolve()
-        return bool(prefix and prefix.is_dir() and collector.add_ro(prefix, recipe["target"]))
-
-
-class CommandDirResolver(BaseMountResolver):
-    def resolve(self, recipe: dict[str, Any], collector: MountCollector) -> bool:
-        if "dir_from_cmd" not in recipe or "target" not in recipe:
-            return False
-        resolved: Path | None = None
-        cmd_spec = recipe["dir_from_cmd"]
-        if cmd_spec and HostLocator.find_command(cmd_spec[0]):
-            res = subprocess.run(
-                cmd_spec, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True
-            )
-            if res.returncode == 0 and res.stdout.strip():
-                resolved = Path(res.stdout.strip()).resolve()
-        if not resolved:
-            for fb in recipe.get("fallback_dirs", []):
-                cand = Path(os.path.expanduser(fb))
-                if cand.is_dir():
-                    resolved = cand.resolve()
-                    break
-        return bool(resolved and resolved.is_dir() and collector.add_ro(resolved, recipe["target"]))
-
-
-class CachesResolver(BaseMountResolver):
+class CachesResolver:
     def __init__(self, cache_root: Path) -> None:
         self.cache_root = cache_root
 
-    def resolve(self, recipe: dict[str, Any], collector: MountCollector) -> bool:
+    def resolve(self, entries: list[dict[str, Any]], collector: MountCollector) -> bool:
         # Shared writable caches avoid re-downloading packages across envs without exposing host auth configs
         matched = False
-        for entry in recipe.get("caches", []):
+        for entry in entries:
             host_spec = entry.get("host")
-            host_dir = (
-                Path(os.path.expanduser(host_spec))
-                if host_spec
-                else self.cache_root / entry["name"]
-            )
+            host_dir = Path(os.path.expanduser(host_spec)) if host_spec else self.cache_root / entry["name"]
             host_dir.mkdir(parents=True, exist_ok=True)
             if collector.add_rw(host_dir.resolve(), entry["target"]):
                 matched = True
@@ -163,20 +129,11 @@ class PresetRegistry:
     def __init__(
         self,
         paths: DboxPaths,
-        resolvers: list[BaseMountResolver] | None = None,
-        portable_resolvers: list[BaseMountResolver] | None = None,
+        mount_resolver: MountResolver | None = None,
         cache_resolver: CachesResolver | None = None,
     ) -> None:
         self.paths = paths
-        self.resolvers: list[BaseMountResolver] = resolvers or [
-            BinariesResolver(),
-            DirectoriesResolver(),
-            PrefixFromBinResolver(),
-            CommandDirResolver(),
-        ]
-        self.portable_resolvers: list[BaseMountResolver] = portable_resolvers or [
-            FilesResolver(),
-        ]
+        self.mount_resolver = mount_resolver or MountResolver()
         self.cache_resolver = cache_resolver or CachesResolver(paths.cache_dir)
 
     def discover(self) -> dict[str, Path]:
@@ -218,15 +175,13 @@ class PresetRegistry:
             if recipe.get("requires_gpu") and not cfg.gpu:
                 continue
 
-            matched = any(resolver.resolve(recipe, collector) for resolver in self.portable_resolvers)
-            if is_linux_host:
-                matched = any(resolver.resolve(recipe, collector) for resolver in self.resolvers) or matched
-            elif not auto_all and not matched:
+            matched = self.mount_resolver.resolve(recipe.get("mounts", []), collector, is_linux_host)
+            if not is_linux_host and not auto_all and not matched and recipe.get("caches"):
                 Console.warn(f"Non-Linux host: mounting shared caches for '{name}' only (host binaries skipped).")
 
             # Only attach shared caches if the preset matched on Linux (or always on macOS)
             if matched or not is_linux_host:
-                self.cache_resolver.resolve(recipe, collector)
+                self.cache_resolver.resolve(recipe.get("caches", []), collector)
             if matched:
                 collector.env.update({k: collector.expand_target(v) for k, v in recipe.get("env", {}).items()})
             elif is_linux_host and not auto_all:

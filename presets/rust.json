@@ -1,6 +1,6 @@
 {
   "description": "Host Rustup & Cargo binaries",
-  "dirs": [
+  "mounts": [
     { "host": "~/.rustup", "target": "/opt/tools/rustup" },
     { "host": "~/.cargo/bin", "target": "/opt/tools/cargo/bin" }
   ],

@@ -1,12 +1,10 @@
 {
   "description": "Host SSH & Git config",
-  "files": [
+  "mounts": [
     { "host": "~/.ssh/config", "target": "~/.ssh/config" },
     { "host": "~/.ssh/known_hosts", "target": "~/.ssh/known_hosts", "mode": "rw" },
     { "host": "~/.ssh/id_ed25519", "target": "~/.ssh/id_ed25519" },
-    { "host": "~/.gitconfig", "target": "~/.gitconfig" }
-  ],
-  "dirs": [
+    { "host": "~/.gitconfig", "target": "~/.gitconfig" },
     { "host": "~/.config/git", "target": "~/.config/git" }
   ]
 }
