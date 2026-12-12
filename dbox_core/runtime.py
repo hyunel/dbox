@@ -440,7 +440,13 @@ class AppContainerRunner(BaseContainerRunner):
             cmd += ["--device", f"nvidia.com/gpu={gpu_spec}"]
         else:
             cmd += ["--gpus", gpu_spec]
-        cmd += ["-e", "NVIDIA_DRIVER_CAPABILITIES=compute,utility"]
+        cmd += ["-e", "NVIDIA_DRIVER_CAPABILITIES=all"]
+        for icd in (
+            "/usr/share/glvnd/egl_vendor.d/10_nvidia.json",
+            "/usr/share/vulkan/icd.d/nvidia_icd.json",
+        ):
+            if Path(icd).is_file():
+                cmd += ["-v", f"{icd}:{icd}:ro"]
 
     @staticmethod
     def _append_gui_flags(cmd: list[str], run_dir: Path) -> None:
