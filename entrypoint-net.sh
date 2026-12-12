@@ -22,6 +22,8 @@ SOCAT_PID=""
 SOCKS_ADDR="127.0.0.1"
 SOCKS_PORT="10808"
 
+IFACE="${DBOX_IFACE:-enp0s3}"
+
 if [ "${DBOX_PROXY_TRANSPORT:-unix}" = "unix" ]; then
     SOCK_PATH="/run/dbox/proxy.sock"
     for _ in $(seq 1 50); do
@@ -44,16 +46,16 @@ else
     fi
     iptables -P OUTPUT DROP
     iptables -A OUTPUT -o lo -j ACCEPT
-    iptables -A OUTPUT -o tun0 -j ACCEPT
+    iptables -A OUTPUT -o "${IFACE}" -j ACCEPT
     iptables -A OUTPUT -d "${SOCKS_ADDR}" -p tcp --dport "${SOCKS_PORT}" -j ACCEPT
     iptables -A OUTPUT -d "${SOCKS_ADDR}" -p udp --dport "${SOCKS_PORT}" -j ACCEPT
 fi
 
 cat > /tmp/hev.yml <<EOF
 tunnel:
-  name: tun0
-  mtu: ${DBOX_MTU:-8500}
-  ipv4: 10.255.0.1
+  name: ${IFACE}
+  mtu: ${DBOX_MTU:-1500}
+  ipv4: 192.168.1.100
 
 socks5:
   port: ${SOCKS_PORT}
@@ -71,7 +73,7 @@ fi
 cat >> /tmp/hev.yml <<EOF
 
 mapdns:
-  address: 10.255.0.2
+  address: 192.168.1.1
   port: 53
   network: 198.18.0.0
   netmask: 255.254.0.0
@@ -85,21 +87,21 @@ EOF
 HEV_PID=$!
 
 for _ in $(seq 1 50); do
-    if ip link show tun0 >/dev/null 2>&1; then
-        ip link set dev tun0 up
+    if ip link show "${IFACE}" >/dev/null 2>&1; then
+        ip link set dev "${IFACE}" up
         if [ "${DBOX_PROXY_TRANSPORT:-unix}" != "unix" ]; then
             GW="$(ip route show default | awk 'NR==1{print $3}')"
             DEV="$(ip route show default | awk 'NR==1{print $5}')"
             [ -n "${GW}" ] && [ -n "${DEV}" ] && ip route replace "${SOCKS_ADDR}/32" via "${GW}" dev "${DEV}" 2>/dev/null || true
         fi
-        ip route replace default dev tun0
+        ip route replace default dev "${IFACE}"
         break
     fi
     sleep 0.1
 done
 
-if ! ip route show | grep -q '^default dev tun0'; then
-    echo "[dbox-net] ERROR: Failed to bring up tun0 default route." >&2
+if ! ip route show | grep -q "^default dev ${IFACE}"; then
+    echo "[dbox-net] ERROR: Failed to bring up ${IFACE} default route." >&2
     exit 1
 fi
 
