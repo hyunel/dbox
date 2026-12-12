@@ -66,13 +66,13 @@ class EnvPicker:
             table.add_column("LANG")
             table.add_column("PROXY", style="dim")
 
+            host_num = "*0" if default_idx == 0 else "0"
+            table.add_row(host_num, "[dim]◇ host[/dim]", "[dim]-[/dim]", "[dim]-[/dim]", "[dim]direct (no dbox)[/dim]")
             for idx, name in enumerate(envs, 1):
                 cfg = self.env_store.load(name)
                 dot = "[green]●[/green]" if self.anchor.is_running(name) else "[dim]○[/dim]"
                 num = f"*{idx}" if idx == default_idx else str(idx)
                 table.add_row(num, f"{dot} {name}", cfg.locale.tz, cfg.locale.lang, cfg.proxy.raw)
-            host_num = "*0" if default_idx == 0 else "0"
-            table.add_row(host_num, "[dim]◇ host[/dim]", "[dim]-[/dim]", "[dim]-[/dim]", "[dim]direct (no dbox)[/dim]")
 
             tty.print()
             tty.print(table)
