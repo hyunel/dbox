@@ -304,7 +304,7 @@ class DboxApp:
 
         p_run = sub.add_parser("run", help="Run command in environment")
         self._add_exec_flags(p_run)
-        p_run.add_argument("command", nargs=argparse.REMAINDER)
+        p_run.add_argument("command", nargs="*")
         p_run.set_defaults(handler=self._cmd_run)
 
         p_shell = sub.add_parser("shell", help="Open interactive shell")
