@@ -109,7 +109,7 @@ class EnvConfig:
     proxy: ProxyConfig = field(default_factory=ProxyConfig)
     fingerprint: FingerprintConfig = field(default_factory=FingerprintConfig.generate)
     mounts: list[str] = field(default_factory=list)
-    toolchains: list[str] = field(default_factory=list)
+    toolchains: list[str] = field(default_factory=lambda: ["*"])
     tools: list[str] = field(default_factory=list)
     env: dict[str, str] = field(default_factory=dict)
     gui: bool = False
@@ -144,7 +144,7 @@ class EnvConfig:
                 shm_size=data.get("shm_size", "256m"),
             ),
             mounts=list(data.get("mounts", [])),
-            toolchains=list(data.get("toolchains", [])),
+            toolchains=list(data.get("toolchains", ["*"])),
             tools=list(data.get("tools", [])),
             env=dict(data.get("env", {})),
             gui=bool(data.get("gui", False)),
@@ -214,6 +214,8 @@ class EnvConfig:
         if getattr(args, "clear_tools", False):
             self.toolchains.clear()
             self.tools.clear()
+        if args.toolchain and self.toolchains == ["*"]:
+            self.toolchains.clear()
         for arg_name, target in (("mount", self.mounts), ("toolchain", self.toolchains), ("tool", self.tools)):
             for item in getattr(args, arg_name) or []:
                 if item not in target:

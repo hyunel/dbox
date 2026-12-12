@@ -170,7 +170,10 @@ class ToolchainRegistry:
         collector = MountCollector()
 
         is_linux_host = platform.system() == "Linux"
-        for name in cfg.toolchains:
+        auto_all = any(t in ("*", "all") for t in cfg.toolchains)
+        requested = sorted(self.discover().keys()) if auto_all else cfg.toolchains
+
+        for name in requested:
             recipe = self.load_recipe(name)
             if not recipe:
                 if not is_linux_host:
@@ -186,13 +189,15 @@ class ToolchainRegistry:
             matched = False
             if is_linux_host:
                 matched = any(resolver.resolve(recipe, collector) for resolver in self.resolvers)
-            else:
+            elif not auto_all:
                 Console.warn(f"Non-Linux host: mounting shared caches for '{name}' only (host binaries skipped).")
 
-            cache_matched = self.cache_resolver.resolve(recipe, collector)
+            # Only attach shared caches if the toolchain is present on Linux (or always on macOS)
+            if matched or not is_linux_host:
+                self.cache_resolver.resolve(recipe, collector)
             if matched:
                 collector.env.update(recipe.get("env", {}))
-            elif not cache_matched and is_linux_host:
+            elif is_linux_host and not auto_all:
                 Console.warn(f"Host toolchain '{name}' not detected; skipping.")
 
         for tool in cfg.tools:
