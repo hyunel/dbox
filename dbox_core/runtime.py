@@ -244,7 +244,9 @@ class NetworkAnchorRunner(BaseContainerRunner):
 
     def stop(self, env_name: str) -> None:
         self.engine.rm_force(self.net_container_name(env_name))
-        BaseProxyTransport.for_current_platform(self.env_store.run_dir(env_name), self.engine.host_gateway_name).cleanup()
+        run_dir = self.env_store.run_dir(env_name)
+        BaseProxyTransport.for_current_platform(run_dir, self.engine.host_gateway_name).cleanup()
+        shutil.rmtree(run_dir / "tmp", ignore_errors=True)
 
     def restart(self, cfg: EnvConfig) -> None:
         self.stop(cfg.name)
@@ -288,10 +290,16 @@ class AppContainerRunner(BaseContainerRunner):
         # Map host UID:GID 1:1 in rootless Podman so bind mounts stay writable
         if self.engine.binary == "podman" and not as_root:
             cmd.append("--userns=keep-id")
+        tmp_dir = self.env_store.run_dir(cfg.name) / "tmp"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+
         # Only allocate PTY when both stdin and stdout are terminals (avoids \r in command substitution)
         cmd += ["-i", "-t"] if (sys.stdin.isatty() and sys.stdout.isatty()) else ["-i"]
+        anchor = self.net_container_name(cfg.name)
         cmd += [
-            "--network", f"container:{self.net_container_name(cfg.name)}",
+            "--network", f"container:{anchor}",
+            "--pid", f"container:{anchor}",
+            "-v", f"{tmp_dir}:/tmp",
             "-v", f"{home_dir}:{chome}",
             "-v", f"{mid_file}:/etc/machine-id:ro",
             "-v", f"{mid_file}:/var/lib/dbus/machine-id:ro",
