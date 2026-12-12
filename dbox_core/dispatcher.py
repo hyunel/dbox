@@ -43,25 +43,26 @@ class EnvPicker:
 
         tty = RichConsole(file=tty_out, force_terminal=True)
         try:
-            table = Table(
-                title=f"[bold cyan][dbox][/bold cyan] Select environment for [bold]{alias}[/bold]",
-                title_justify="left",
-                box=box.ROUNDED,
-                border_style="dim",
-                header_style="bold dim",
-            )
-            table.add_column("#", style="bold yellow", justify="right")
-            table.add_column("ENV", style="bold")
-            table.add_column("TZ")
-            table.add_column("LANG")
-            table.add_column("PROXY", style="dim")
-
             if default_env == HOST_ENV:
                 default_idx, default_name = 0, HOST_ENV
             elif default_env in envs:
                 default_idx, default_name = envs.index(default_env) + 1, default_env
             else:
                 default_idx, default_name = 1, envs[0]
+
+            table = Table(
+                title=f"[bold cyan][dbox][/bold cyan] Select environment for [bold]{alias}[/bold]",
+                title_justify="left",
+                box=box.ROUNDED,
+                border_style="dim",
+                header_style="bold dim",
+                collapse_padding=True,
+            )
+            table.add_column("#", style="bold yellow", justify="right", no_wrap=True)
+            table.add_column("ENV", style="bold", no_wrap=True)
+            table.add_column("TZ")
+            table.add_column("LANG")
+            table.add_column("PROXY", style="dim")
 
             for idx, name in enumerate(envs, 1):
                 cfg = self.env_store.load(name)

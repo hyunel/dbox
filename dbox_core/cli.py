@@ -50,9 +50,15 @@ class DboxApp:
 
     @staticmethod
     def _print_table(headers: list[tuple[str, str]], rows: list[list[str]]) -> None:
-        table = Table(box=box.SIMPLE_HEAVY, header_style="bold cyan", show_edge=False, pad_edge=False)
-        for title, style in headers:
-            table.add_column(title, style=style or None)
+        table = Table(
+            box=box.SIMPLE_HEAVY,
+            header_style="bold cyan",
+            show_edge=False,
+            pad_edge=False,
+            collapse_padding=True,
+        )
+        for idx, (title, style) in enumerate(headers):
+            table.add_column(title, style=style or None, no_wrap=(idx == 0))
         for row in rows:
             table.add_row(*row)
         Console.out.print(table)
@@ -129,12 +135,11 @@ class DboxApp:
         rows = []
         for name in names:
             cfg = self.env_store.load(name)
-            running = self.anchor.is_running(name)
-            state = "[green]● running[/green]" if running else "[dim]○ stopped[/dim]"
+            dot = "[green]●[/green]" if self.anchor.is_running(name) else "[dim]○[/dim]"
             bound = ", ".join(a for a, e in bindings.items() if name in e.envs) or "[dim]-[/dim]"
-            rows.append([name, state, cfg.locale.tz, cfg.locale.lang, cfg.proxy.raw, cfg.fingerprint.hostname, bound])
+            rows.append([f"{dot} {name}", cfg.locale.tz, cfg.locale.lang, cfg.proxy.raw, bound])
         self._print_table(
-            [("ENV", "bold"), ("STATE", ""), ("TZ", ""), ("LANG", ""), ("PROXY", "dim"), ("HOSTNAME", ""), ("BOUND CMDS", "yellow")],
+            [("ENV", "bold"), ("TZ", ""), ("LANG", ""), ("PROXY", "dim"), ("BOUND CMDS", "yellow")],
             rows,
         )
 
