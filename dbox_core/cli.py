@@ -15,7 +15,7 @@ from .dispatcher import CommandDispatcher, EnvPicker
 from .models import Console, DboxError, EnvConfig
 from .runtime import AppContainerRunner, ContainerEngine, NetworkAnchorRunner, UnixSocketProxyTransport
 from .store import BindingStore, DboxPaths, EnvStore
-from .toolchains import ToolchainRegistry
+from .presets import PresetRegistry
 
 
 class DboxApp:
@@ -24,11 +24,11 @@ class DboxApp:
         self.engine = ContainerEngine()
         self.env_store = EnvStore(self.paths)
         self.binding_store = BindingStore(self.paths)
-        self.toolchains = ToolchainRegistry(self.paths)
+        self.presets = PresetRegistry(self.paths)
         self.components = ComponentRegistry(self.paths)
         self.anchor = NetworkAnchorRunner(self.paths, self.engine, self.env_store)
         self.app_runner = AppContainerRunner(
-            self.paths, self.engine, self.env_store, self.anchor, self.toolchains, self.components
+            self.paths, self.engine, self.env_store, self.anchor, self.presets, self.components
         )
         self.dispatcher = CommandDispatcher(self.binding_store, EnvPicker(self.env_store, self.anchor), self.app_runner)
 
@@ -170,19 +170,19 @@ class DboxApp:
     def _cmd_customize(self, args: argparse.Namespace) -> None:
         Console.info(f"Saved! Env '{args.name}' now uses '{self.app_runner.customize(args.name)}'.")
 
-    def _cmd_toolchains(self, _args: argparse.Namespace) -> None:
-        recipes = self.toolchains.discover()
+    def _cmd_presets(self, _args: argparse.Namespace) -> None:
+        recipes = self.presets.discover()
         if not recipes:
-            Console.info(f"No toolchain recipes found. Add JSON files in {self.paths.user_toolchains_dir}")
+            Console.info(f"No presets found. Add JSON files in {self.paths.user_presets_dir}")
             return
         rows = []
         for name, path in sorted(recipes.items()):
-            data = self.toolchains.load_recipe(name) or {}
-            src = "[green]user[/green]" if path.parent == self.paths.user_toolchains_dir else "[dim]builtin[/dim]"
+            data = self.presets.load_recipe(name) or {}
+            src = "[green]user[/green]" if path.parent == self.paths.user_presets_dir else "[dim]builtin[/dim]"
             caches = ", ".join(c["name"] for c in data.get("caches", [])) or "[dim]-[/dim]"
             rows.append([name, src, caches, data.get("description", "")])
-        self._print_table([("TOOLCHAIN", "bold"), ("SOURCE", ""), ("CACHES", "cyan"), ("DESCRIPTION", "")], rows)
-        Console.out.print(f"[dim]Custom recipes:[/dim] {self.paths.user_toolchains_dir}\n[dim]Shared caches: [/dim] {self.paths.cache_dir}")
+        self._print_table([("PRESET", "bold"), ("SOURCE", ""), ("CACHES", "cyan"), ("DESCRIPTION", "")], rows)
+        Console.out.print(f"[dim]Custom presets:[/dim] {self.paths.user_presets_dir}\n[dim]Shared caches: [/dim] {self.paths.cache_dir}")
 
     def _cmd_component(self, args: argparse.Namespace) -> None:
         if args.action == "ls":
@@ -256,7 +256,7 @@ class DboxApp:
         p.add_argument("--socks-udp", choices=["udp", "tcp"], help="UDP relay mode")
         for flag, help_text in (
             ("--mount", "Extra bind mount (host:container[:ro])"),
-            ("--toolchain", "Host toolchain recipe (see `dbox toolchains`)"),
+            ("--preset", "Mount/env preset (see `dbox presets`)"),
             ("--tool", "Ad-hoc host command or path (read-only)"),
             ("--env", "Extra env var (KEY=VALUE)"),
         ):
@@ -305,7 +305,7 @@ class DboxApp:
             p.set_defaults(handler=handler)
 
         sub.add_parser("ls", help="List environments").set_defaults(handler=self._cmd_ls)
-        sub.add_parser("toolchains", help="List toolchain recipes").set_defaults(handler=self._cmd_toolchains)
+        sub.add_parser("presets", help="List mount & toolchain presets").set_defaults(handler=self._cmd_presets)
         sub.add_parser("bindings", help="List command bindings").set_defaults(handler=self._cmd_bindings)
 
         p_stop = sub.add_parser("stop", help="Stop environment(s)")

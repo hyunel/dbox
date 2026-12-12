@@ -14,7 +14,7 @@ from pathlib import Path
 from .components import ComponentRegistry
 from .models import Console, DboxError, EnvConfig, ProxyConfig
 from .store import DboxPaths, EnvStore
-from .toolchains import ToolchainRegistry
+from .presets import PresetRegistry
 
 
 class ContainerEngine:
@@ -313,12 +313,12 @@ class AppContainerRunner(BaseContainerRunner):
         engine: ContainerEngine,
         env_store: EnvStore,
         anchor: NetworkAnchorRunner,
-        toolchains: ToolchainRegistry,
+        presets: PresetRegistry,
         components: ComponentRegistry | None = None,
     ) -> None:
         super().__init__(paths, engine, env_store)
         self.anchor = anchor
-        self.toolchains = toolchains
+        self.presets = presets
         self.components = components or ComponentRegistry(paths)
 
     def build_command(
@@ -371,9 +371,11 @@ class AppContainerRunner(BaseContainerRunner):
                 cmd += ["-v", mount_spec]
         cmd += ["-w", target_cwd]
 
-        tc_result = self.toolchains.resolve_for_env(cfg)
+        preset_result = self.presets.resolve_for_env(cfg)
         comp = self.components.resolve_for_env(cfg, self.engine.image_exists)
-        for m in [*(os.path.expanduser(x) for x in cfg.mounts), *tc_result.mounts, *comp.mounts]:
+        all_mounts = [*(os.path.expanduser(x) for x in cfg.mounts), *preset_result.mounts, *comp.mounts]
+        self._prepare_home_mount_parents(all_mounts, chome, home_dir)
+        for m in all_mounts:
             cmd += ["-v", m]
 
         if cfg.gui or comp.enable_gui:
@@ -393,7 +395,7 @@ class AppContainerRunner(BaseContainerRunner):
             "DBOX_GID": str(0 if as_root else os.getgid()),
             "DBOX_PROXY_MODE": cfg.proxy.mode,
             "DBOX_DNS": cfg.proxy.dns,
-            **tc_result.env,
+            **preset_result.env,
             **comp.env,
             **cfg.env,
         }
@@ -401,6 +403,21 @@ class AppContainerRunner(BaseContainerRunner):
             cmd += ["-e", f"{k}={v}"]
 
         return [*cmd, comp.image_override or cfg.image, *command]
+
+    @staticmethod
+    def _prepare_home_mount_parents(mounts: list[str], chome: str, home_dir: Path) -> None:
+        # Pre-create parent dirs inside $HOME as host user so Docker doesn't create root-owned stubs
+        prefix = chome.rstrip("/") + "/"
+        for spec in mounts:
+            parts = spec.split(":")
+            if len(parts) < 2 or not parts[1].startswith(prefix):
+                continue
+            rel = Path(parts[1][len(prefix):])
+            parent = home_dir / rel.parent
+            if parent != home_dir and not parent.exists():
+                parent.mkdir(parents=True, exist_ok=True)
+                if rel.parts[0] == ".ssh":
+                    (home_dir / ".ssh").chmod(0o700)
 
     @staticmethod
     def _resolve_cwd_mount(host_wd: Path, chome: str, home_dir: Path, explicit: bool) -> tuple[str | None, str]:

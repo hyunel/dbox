@@ -38,12 +38,12 @@ class DboxPaths:
         return self.root / "cache"
 
     @property
-    def user_toolchains_dir(self) -> Path:
-        return self.root / "toolchains"
+    def user_presets_dir(self) -> Path:
+        return self.root / "presets"
 
     @property
-    def builtin_toolchains_dir(self) -> Path:
-        return self.project_dir / "toolchains"
+    def builtin_presets_dir(self) -> Path:
+        return self.project_dir / "presets"
 
     @property
     def bindings_file(self) -> Path:
@@ -57,7 +57,7 @@ class DboxPaths:
         self.envs_dir.mkdir(parents=True, exist_ok=True)
         self.bin_dir.mkdir(parents=True, exist_ok=True)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
-        self.user_toolchains_dir.mkdir(parents=True, exist_ok=True)
+        self.user_presets_dir.mkdir(parents=True, exist_ok=True)
 
 
 class BaseStore(ABC):

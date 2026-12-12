@@ -25,7 +25,7 @@
 - **Forced proxy egress** — Routes all TCP/UDP/DNS through each env's proxy.
 - **Isolated identity** — Per-env `$HOME`, timezone, locale, hostname, and MAC.
 - **Multi-env router** — Bind commands to one env or pick interactively.
-- **Shared toolchains** — Mount host binaries `:ro` and share download caches.
+- **Reusable presets** — Share host toolchains, configs, and package caches across envs.
 - **Mirror workspaces** — Concurrent commands mount `$PWD` without host username.
 
 ---
@@ -51,13 +51,13 @@ dbox create us \
   --proxy socks5://127.0.0.1:7890 \
   --hostname macbook-us \
   --user alex \
-  --toolchain node --toolchain uv
+  --preset node --preset uv
 
 dbox create jp \
   --tz Asia/Tokyo \
   --lang ja_JP.UTF-8 \
   --proxy socks5://127.0.0.1:7891 \
-  --toolchain node --toolchain uv
+  --preset node --preset uv
 
 # 4. Bind any command & run
 dbox bind curl us
@@ -101,27 +101,29 @@ DBOX_ENV=us curl -s https://ipinfo.io/timezone   # direct override
 | `dbox customize <env>` | Install packages into `<env>` |
 | `dbox bind <cmd> <env> [-- <real>]` | Bind a command to one or more envs |
 | `dbox unbind <cmd> [env]` | Remove a command binding |
-| `dbox toolchains` | List available toolchain recipes |
+| `dbox presets` | List available mount & toolchain presets |
 | `dbox component <ls\|install\|rm> [name]` | Manage optional components (see [fingerprint-chromium](components/fingerprint-chromium/README.md)) |
 | `dbox stop <env \| --all>` / `dbox rm <env>` | Stop or delete environment(s) |
 
 <details>
-<summary><b>Environment Flags & Custom Toolchains</b></summary>
+<summary><b>Environment Flags & Custom Presets</b></summary>
 
 **Flags:**
 - Network: `--proxy <url|none>`, `--socks-udp udp|tcp`, `--dns <ip|auto>`
 - Locale: `--tz <zone>`, `--lang <locale>`, `--language <langs>`
 - Fingerprints: `--hostname`, `--user`, `--machine-id`, `--mac`, `--cpus`, `--memory`, `--shm-size`
-- Mounts & Tools: `--toolchain <name>`, `--tool <cmd|path>`, `--mount <host:container[:ro]>`, `--env KEY=VAL`, `--gui [on|off]`, `--gpu [all|0|none]`, `--mount-cwd [on|off]`
+- Mounts & Presets: `--preset <name>`, `--tool <cmd|path>`, `--mount <host:container[:ro]>`, `--env KEY=VAL`, `--gui [on|off]`, `--gpu [all|0|none]`, `--mount-cwd [on|off]`
 
-**Custom toolchain recipes (`~/.dbox/toolchains/*.json`):**
+**Custom presets (`~/.dbox/presets/*.json`):**
+
+Supports `bins`, `dirs`, `files` (with optional `"mode": "rw"` and `~/` target expansion to container `$HOME`), `caches`, and `env`:
 
 ```json
 {
-  "description": "Host uv & uvx binaries",
-  "bins": ["uv", "uvx"],
-  "caches": [
-    { "name": "uv", "target": "/var/cache/pkg/uv", "env": "UV_CACHE_DIR" }
+  "description": "Shared SSH & Git config",
+  "files": [
+    { "host": "~/.dbox/shared/gitconfig", "target": "~/.gitconfig" },
+    { "host": "~/.ssh/id_ed25519", "target": "~/.ssh/id_ed25519" }
   ]
 }
 ```

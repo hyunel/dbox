@@ -35,11 +35,18 @@ class HostLocator:
 
 @dataclass
 class MountCollector:
+    container_home: str = ""
     mounts: list[str] = field(default_factory=list)
     env: dict[str, str] = field(default_factory=dict)
     _seen_targets: set[str] = field(default_factory=set)
 
+    def expand_target(self, target: str) -> str:
+        if self.container_home and (target == "~" or target.startswith("~/")):
+            return self.container_home + target[1:]
+        return target
+
     def _add(self, host_path: Path, container_path: str, mode: str) -> bool:
+        container_path = self.expand_target(container_path)
         if container_path in self._seen_targets or not host_path.exists():
             return False
         self._seen_targets.add(container_path)
@@ -74,7 +81,19 @@ class DirectoriesResolver(BaseMountResolver):
         matched = False
         for entry in recipe.get("dirs", []):
             host_dir = Path(os.path.expanduser(entry["host"])).resolve()
-            if host_dir.is_dir() and collector.add_ro(host_dir, entry["target"]):
+            add = collector.add_rw if entry.get("mode") == "rw" else collector.add_ro
+            if host_dir.is_dir() and add(host_dir, entry["target"]):
+                matched = True
+        return matched
+
+
+class FilesResolver(BaseMountResolver):
+    def resolve(self, recipe: dict[str, Any], collector: MountCollector) -> bool:
+        matched = False
+        for entry in recipe.get("files", []):
+            host_file = Path(os.path.expanduser(entry["host"])).resolve()
+            add = collector.add_rw if entry.get("mode") == "rw" else collector.add_ro
+            if host_file.is_file() and add(host_file, entry["target"]):
                 matched = True
         return matched
 
@@ -136,15 +155,16 @@ class CachesResolver(BaseMountResolver):
             if collector.add_rw(host_dir.resolve(), entry["target"]):
                 matched = True
                 if entry.get("env"):
-                    collector.env[entry["env"]] = entry["target"]
+                    collector.env[entry["env"]] = collector.expand_target(entry["target"])
         return matched
 
 
-class ToolchainRegistry:
+class PresetRegistry:
     def __init__(
         self,
         paths: DboxPaths,
         resolvers: list[BaseMountResolver] | None = None,
+        portable_resolvers: list[BaseMountResolver] | None = None,
         cache_resolver: CachesResolver | None = None,
     ) -> None:
         self.paths = paths
@@ -154,11 +174,14 @@ class ToolchainRegistry:
             PrefixFromBinResolver(),
             CommandDirResolver(),
         ]
+        self.portable_resolvers: list[BaseMountResolver] = portable_resolvers or [
+            FilesResolver(),
+        ]
         self.cache_resolver = cache_resolver or CachesResolver(paths.cache_dir)
 
     def discover(self) -> dict[str, Path]:
         recipes: dict[str, Path] = {}
-        for directory in (self.paths.builtin_toolchains_dir, self.paths.user_toolchains_dir):
+        for directory in (self.paths.builtin_presets_dir, self.paths.user_presets_dir):
             if not directory.is_dir():
                 continue
             for p in sorted(directory.glob("*.json")):
@@ -173,11 +196,11 @@ class ToolchainRegistry:
             return json.load(f)
 
     def resolve_for_env(self, cfg: EnvConfig) -> MountCollector:
-        collector = MountCollector()
+        collector = MountCollector(container_home=f"/home/{cfg.fingerprint.user}")
 
         is_linux_host = platform.system() == "Linux"
-        auto_all = any(t in ("*", "all") for t in cfg.toolchains)
-        requested = sorted(self.discover().keys()) if auto_all else cfg.toolchains
+        auto_all = any(t in ("*", "all") for t in cfg.presets)
+        requested = sorted(self.discover().keys()) if auto_all else cfg.presets
 
         for name in requested:
             recipe = self.load_recipe(name)
@@ -189,25 +212,25 @@ class ToolchainRegistry:
                 if cmd_path:
                     collector.add_ro(cmd_path, f"/opt/tools/bin/{name}")
                 else:
-                    Console.warn(f"Toolchain recipe or binary '{name}' not found; skipping.")
+                    Console.warn(f"Preset or binary '{name}' not found; skipping.")
                 continue
 
             if recipe.get("requires_gpu") and not cfg.gpu:
                 continue
 
-            matched = False
+            matched = any(resolver.resolve(recipe, collector) for resolver in self.portable_resolvers)
             if is_linux_host:
-                matched = any(resolver.resolve(recipe, collector) for resolver in self.resolvers)
-            elif not auto_all:
+                matched = any(resolver.resolve(recipe, collector) for resolver in self.resolvers) or matched
+            elif not auto_all and not matched:
                 Console.warn(f"Non-Linux host: mounting shared caches for '{name}' only (host binaries skipped).")
 
-            # Only attach shared caches if the toolchain is present on Linux (or always on macOS)
+            # Only attach shared caches if the preset matched on Linux (or always on macOS)
             if matched or not is_linux_host:
                 self.cache_resolver.resolve(recipe, collector)
             if matched:
-                collector.env.update(recipe.get("env", {}))
+                collector.env.update({k: collector.expand_target(v) for k, v in recipe.get("env", {}).items()})
             elif is_linux_host and not auto_all:
-                Console.warn(f"Host toolchain '{name}' not detected; skipping.")
+                Console.warn(f"Preset '{name}' not detected on host; skipping.")
 
         for tool in cfg.tools:
             if not is_linux_host:
