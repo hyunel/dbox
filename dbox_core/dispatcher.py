@@ -8,8 +8,11 @@ from rich.console import Console as RichConsole
 from rich.table import Table
 
 from .models import DboxError
+from .presets import HostLocator
 from .runtime import AppContainerRunner, NetworkAnchorRunner
 from .store import BindingStore, EnvStore
+
+HOST_ENV = "host"
 
 
 class EnvPicker:
@@ -22,8 +25,10 @@ class EnvPicker:
         if override:
             if override in envs:
                 return override
+            if override.lower() in (HOST_ENV, "none", "direct"):
+                return HOST_ENV
             raise DboxError(
-                f"DBOX_ENV='{override}' is not among bound envs for '{alias}': {', '.join(envs)}"
+                f"DBOX_ENV='{override}' is not among bound envs for '{alias}': {', '.join(envs)}, {HOST_ENV}"
             )
 
         # Read/write /dev/tty directly so piped stdin/stdout remains intact
@@ -33,7 +38,7 @@ class EnvPicker:
         except OSError as exc:
             raise DboxError(
                 f"'{alias}' is bound to multiple envs ({', '.join(envs)}), "
-                "but no TTY is available. Set DBOX_ENV=<name> to select one."
+                "but no TTY is available. Set DBOX_ENV=<name|host> to select one."
             ) from exc
 
         tty = RichConsole(file=tty_out, force_terminal=True)
@@ -51,18 +56,25 @@ class EnvPicker:
             table.add_column("LANG")
             table.add_column("PROXY", style="dim")
 
-            default_idx = (envs.index(default_env) + 1) if default_env in envs else 1
+            if default_env == HOST_ENV:
+                default_idx, default_name = 0, HOST_ENV
+            elif default_env in envs:
+                default_idx, default_name = envs.index(default_env) + 1, default_env
+            else:
+                default_idx, default_name = 1, envs[0]
+
             for idx, name in enumerate(envs, 1):
                 cfg = self.env_store.load(name)
                 dot = "[green]●[/green]" if self.anchor.is_running(name) else "[dim]○[/dim]"
                 num = f"*{idx}" if idx == default_idx else str(idx)
                 table.add_row(num, f"{dot} {name}", cfg.locale.tz, cfg.locale.lang, cfg.proxy.raw)
+            host_num = "*0" if default_idx == 0 else "0"
+            table.add_row(host_num, "[dim]◇ host[/dim]", "[dim]-[/dim]", "[dim]-[/dim]", "[dim]direct (no dbox)[/dim]")
 
             tty.print()
             tty.print(table)
-            default_name = envs[default_idx - 1]
             while True:
-                tty.print(f"[dim]Choice [1-{len(envs)}, default {default_idx} ({default_name}), q to cancel]:[/dim] ", end="")
+                tty.print(f"[dim]Choice [0-{len(envs)}, default {default_idx} ({default_name}), q to cancel]:[/dim] ", end="")
                 tty_out.flush()
                 line = tty_in.readline()
                 if not line:
@@ -72,6 +84,8 @@ class EnvPicker:
                     sys.exit(130)
                 if ans == "":
                     return default_name
+                if ans == "0" or (ans in (HOST_ENV, "none", "direct") and ans not in envs):
+                    return HOST_ENV
                 if ans.isdigit() and 1 <= int(ans) <= len(envs):
                     return envs[int(ans) - 1]
                 if ans in envs:
@@ -96,11 +110,31 @@ class CommandDispatcher:
         self.picker = picker
         self.app_runner = app_runner
 
+    def _run_on_host(self, command: list[str]) -> int:
+        exe = command[0]
+        if "/" in exe:
+            target = exe
+        else:
+            found = HostLocator.find_command(exe, exclude_dir=self.binding_store.paths.bin_dir)
+            if not found:
+                raise DboxError(f"Host command '{exe}' not found in PATH.")
+            target = str(found)
+        os.execv(target, command)
+
     def dispatch(self, alias: str, extra_args: list[str]) -> int:
         bindings = self.binding_store.load_all()
         entry = bindings.get(alias)
         if not entry or not entry.envs:
             raise DboxError(f"No binding found for '{alias}'.")
-        chosen = entry.envs[0] if len(entry.envs) == 1 else self.picker.select(alias, entry.envs, entry.last_env)
+        override = os.environ.get("DBOX_ENV", "").lower()
+        if override in (HOST_ENV, "none", "direct"):
+            chosen = HOST_ENV
+        elif len(entry.envs) == 1:
+            chosen = entry.envs[0]
+        else:
+            chosen = self.picker.select(alias, entry.envs, entry.last_env)
         self.binding_store.record_last_env(alias, chosen)
-        return self.app_runner.run(chosen, list(entry.command) + list(extra_args))
+        full_cmd = list(entry.command) + list(extra_args)
+        if chosen == HOST_ENV:
+            return self._run_on_host(full_cmd)
+        return self.app_runner.run(chosen, full_cmd)
