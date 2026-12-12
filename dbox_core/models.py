@@ -114,7 +114,7 @@ class EnvConfig:
     proxy: ProxyConfig = field(default_factory=ProxyConfig)
     fingerprint: FingerprintConfig = field(default_factory=FingerprintConfig.generate)
     mounts: list[str] = field(default_factory=list)
-    presets: list[str] = field(default_factory=lambda: ["*"])
+    presets: list[str] = field(default_factory=list)
     tools: list[str] = field(default_factory=list)
     env: dict[str, str] = field(default_factory=dict)
     gui: bool = False
@@ -150,7 +150,7 @@ class EnvConfig:
                 shm_size=data.get("shm_size", "256m"),
             ),
             mounts=list(data.get("mounts", [])),
-            presets=list(data.get("presets", data.get("toolchains", ["*"]))),
+            presets=list(data.get("presets", data.get("toolchains", []))),
             tools=list(data.get("tools", [])),
             env=dict(data.get("env", {})),
             gui=bool(data.get("gui", False)),

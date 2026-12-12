@@ -112,9 +112,9 @@ DBOX_ENV=us curl -s https://ipinfo.io/timezone   # direct override
 - Network: `--proxy <url|none>`, `--socks-udp udp|tcp`, `--dns <ip|auto>`
 - Locale: `--tz <zone>`, `--lang <locale>`, `--language <langs>`
 - Fingerprints: `--hostname`, `--user`, `--machine-id`, `--mac`, `--cpus`, `--memory`, `--shm-size`
-- Mounts & Presets: `--preset <name>`, `--tool <cmd|path>`, `--mount <host:container[:ro]>`, `--env KEY=VAL`, `--gui [on|off]`, `--gpu [all|0|none]`, `--mount-cwd [on|off]`
+- Mounts & Presets: `--preset <name|*>`, `--tool <cmd|path>`, `--mount <host:container[:ro]>`, `--env KEY=VAL`, `--gui [on|off]`, `--gpu [all|0|none]`, `--mount-cwd [on|off]`
 
-**Custom presets (`~/.dbox/presets/*.json`):**
+**Custom presets (`~/.dbox/presets/personal.json`):**
 
 Supports `bins`, `dirs`, `files` (with optional `"mode": "rw"` and `~/` target expansion to container `$HOME`), `caches`, and `env`:
 
@@ -122,8 +122,13 @@ Supports `bins`, `dirs`, `files` (with optional `"mode": "rw"` and `~/` target e
 {
   "description": "Shared SSH & Git config",
   "files": [
-    { "host": "~/.dbox/shared/gitconfig", "target": "~/.gitconfig" },
-    { "host": "~/.ssh/id_ed25519", "target": "~/.ssh/id_ed25519" }
+    { "host": "~/.ssh/config", "target": "~/.ssh/config" },
+    { "host": "~/.ssh/known_hosts", "target": "~/.ssh/known_hosts", "mode": "rw" },
+    { "host": "~/.ssh/id_ed25519", "target": "~/.ssh/id_ed25519" },
+    { "host": "~/.gitconfig", "target": "~/.gitconfig" }
+  ],
+  "dirs": [
+    { "host": "~/.config/git", "target": "~/.config/git" }
   ]
 }
 ```
