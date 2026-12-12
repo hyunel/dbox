@@ -102,7 +102,7 @@ DBOX_ENV=us curl -s https://ipinfo.io/timezone   # direct override
 | `dbox bind <cmd> <env> [-- <real>]` | Bind a command to one or more envs |
 | `dbox unbind <cmd> [env]` | Remove a command binding |
 | `dbox toolchains` | List available toolchain recipes |
-| `dbox component <ls\|install\|rm> [name]` | Manage optional components (e.g. `fingerprint-chromium`) |
+| `dbox component <ls\|install\|rm> [name]` | Manage optional components (see [fingerprint-chromium](components/fingerprint-chromium/README.md)) |
 | `dbox stop <env \| --all>` / `dbox rm <env>` | Stop or delete environment(s) |
 
 <details>
