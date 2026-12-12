@@ -1,0 +1,7 @@
+#!/usr/bin/env python3
+import sys
+
+from dbox_core.cli import DboxApp
+
+if __name__ == "__main__":
+    sys.exit(DboxApp().run())

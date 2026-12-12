@@ -1,0 +1,13 @@
+{
+  "description": "Host Go SDK (via go env GOROOT)",
+  "dir_from_cmd": ["go", "env", "GOROOT"],
+  "fallback_dirs": ["/usr/local/go"],
+  "target": "/opt/tools/go",
+  "env": {
+    "GOROOT": "/opt/tools/go"
+  },
+  "caches": [
+    { "name": "go-build", "target": "/var/cache/pkg/go-build", "env": "GOCACHE" },
+    { "name": "go-mod", "target": "/var/cache/pkg/go-mod", "env": "GOMODCACHE" }
+  ]
+}

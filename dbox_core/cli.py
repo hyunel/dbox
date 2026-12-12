@@ -1,0 +1,286 @@
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+from .dispatcher import CommandDispatcher, EnvPicker
+from .models import Console, DboxError, EnvConfig
+from .runtime import AppContainerRunner, ContainerEngine, NetworkAnchorRunner
+from .store import BindingStore, DboxPaths, EnvStore
+from .toolchains import ToolchainRegistry
+
+
+class DboxApp:
+    def __init__(self, paths: DboxPaths | None = None) -> None:
+        self.paths = paths or DboxPaths.default()
+        self.engine = ContainerEngine()
+        self.env_store = EnvStore(self.paths)
+        self.binding_store = BindingStore(self.paths)
+        self.toolchains = ToolchainRegistry(self.paths)
+        self.anchor = NetworkAnchorRunner(self.paths, self.engine, self.env_store)
+        self.app_runner = AppContainerRunner(self.paths, self.engine, self.env_store, self.anchor, self.toolchains)
+        self.dispatcher = CommandDispatcher(self.binding_store, EnvPicker(self.env_store, self.anchor), self.app_runner)
+
+    def run(self, argv: list[str] | None = None) -> int:
+        argv = sys.argv[1:] if argv is None else argv
+        try:
+            # Bypass argparse for bound shims so flags like --help/--version forward verbatim
+            if len(argv) >= 2 and argv[0] == "_dispatch":
+                return self.dispatcher.dispatch(argv[1], argv[2:])
+            args = self._build_parser().parse_args(argv)
+            rc = args.handler(args)
+            return rc if isinstance(rc, int) else 0
+        except DboxError as err:
+            Console.error(err.message)
+            return err.exit_code
+
+    @staticmethod
+    def _print_table(headers: list[tuple[str, int]], rows: list[list[str]]) -> None:
+        fmt = " ".join(f"{{:<{w}}}" if w else "{}" for _, w in headers)
+        line = fmt.format(*(h for h, _ in headers))
+        print(line)
+        print("-" * len(line))
+        for row in rows:
+            print(fmt.format(*row))
+
+    def _cmd_init(self, args: argparse.Namespace) -> None:
+        self.paths.ensure_all()
+        if not self.paths.dockerfile.exists():
+            raise DboxError(f"Dockerfile not found at {self.paths.dockerfile}")
+        Console.info(f"Building '{self.paths.base_image}' via {self.engine.binary} ...")
+        self.engine.build(self.paths.project_dir, self.paths.base_image, args.no_cache, args.base_image)
+        Console.info(f"Base image '{self.paths.base_image}' is ready.")
+
+    def _cmd_install_shell(self, args: argparse.Namespace) -> None:
+        self.paths.ensure_all()
+        init_script = self.paths.root / "shell-init.sh"
+        init_script.write_text(
+            'case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac\n'
+            'mkdir -p "$HOME/.dbox/bin"\n'
+            'case ":$PATH:" in *":$HOME/.dbox/bin:"*) ;; *) export PATH="$HOME/.dbox/bin:$PATH" ;; esac\n',
+            encoding="utf-8",
+        )
+        shell_name = args.shell or Path(os.environ.get("SHELL", "/bin/bash")).name
+        rc_file = Path.home() / (".zshrc" if "zsh" in shell_name else ".bashrc")
+        source_line = '[ -f "$HOME/.dbox/shell-init.sh" ] && source "$HOME/.dbox/shell-init.sh"'
+        existing = rc_file.read_text(encoding="utf-8") if rc_file.exists() else ""
+        if "shell-init.sh" not in existing:
+            with rc_file.open("a", encoding="utf-8") as f:
+                f.write(f"\n# dbox\n{source_line}\n")
+            Console.info(f"Added shell integration to {rc_file}. Run: source {rc_file}")
+        else:
+            Console.info(f"Shell integration already present in {rc_file}.")
+
+    def _cmd_create(self, args: argparse.Namespace) -> None:
+        self.paths.ensure_all()
+        EnvConfig.validate_name(args.name)
+        if self.env_store.exists(args.name):
+            raise DboxError(f"Environment '{args.name}' already exists. Use `dbox set {args.name}` to modify it.")
+        cfg = EnvConfig(name=args.name, image=self.paths.base_image)
+        cfg.apply_cli_args(args)
+        self.env_store.save(cfg)
+        Console.info(f"Created env '{cfg.name}' (tz={cfg.locale.tz}, lang={cfg.locale.lang}, proxy={cfg.proxy.raw})")
+
+    def _cmd_set(self, args: argparse.Namespace) -> None:
+        cfg = self.env_store.load(args.name)
+        cfg.apply_cli_args(args)
+        self.env_store.save(cfg)
+        if self.anchor.is_running(cfg.name):
+            self.anchor.restart(cfg)
+        Console.info(f"Updated env '{cfg.name}'.")
+
+    def _cmd_show(self, args: argparse.Namespace) -> None:
+        cfg = self.env_store.load(args.name)
+        out = {**cfg.to_dict(), "_status": "running" if self.anchor.is_running(cfg.name) else "stopped", "_home_dir": str(self.env_store.home_dir(cfg.name))}
+        print(json.dumps(out, indent=2, ensure_ascii=False))
+
+    def _cmd_ls(self, _args: argparse.Namespace) -> None:
+        names = self.env_store.list_names()
+        if not names:
+            print("No environments configured. Create one with: dbox create <name> --tz ... --proxy ...")
+            return
+        bindings = self.binding_store.load_all()
+        rows = []
+        for name in names:
+            cfg = self.env_store.load(name)
+            bound = ", ".join(a for a, e in bindings.items() if name in e.envs) or "-"
+            rows.append([name, "running" if self.anchor.is_running(name) else "stopped", cfg.locale.tz, cfg.locale.lang, cfg.proxy.raw, cfg.fingerprint.hostname, bound])
+        self._print_table([("ENV", 16), ("STATE", 9), ("TZ", 20), ("LANG", 13), ("PROXY", 26), ("HOSTNAME", 12), ("BOUND CMDS", 0)], rows)
+
+    def _cmd_rm(self, args: argparse.Namespace) -> None:
+        cfg = self.env_store.load(args.name)
+        self.anchor.stop(args.name)
+        self.binding_store.remove_env(args.name)
+        self.env_store.delete(args.name)
+        custom_img = f"dbox-env-{args.name}:latest"
+        if cfg.image == custom_img or self.engine.image_exists(custom_img):
+            self.engine.rmi_force(custom_img)
+        Console.info(f"Removed environment '{args.name}'.")
+
+    def _cmd_start(self, args: argparse.Namespace) -> None:
+        self.anchor.ensure_started(self.env_store.load(args.name))
+        Console.info(f"Started '{args.name}'.")
+
+    def _cmd_stop(self, args: argparse.Namespace) -> None:
+        if args.all:
+            for name in self.env_store.list_names():
+                self.anchor.stop(name)
+            Console.info("Stopped all environments.")
+            return
+        if not args.name:
+            raise DboxError("Specify an environment name or --all.")
+        self.env_store.load(args.name)
+        self.anchor.stop(args.name)
+        Console.info(f"Stopped '{args.name}'.")
+
+    def _cmd_restart(self, args: argparse.Namespace) -> None:
+        self.anchor.restart(self.env_store.load(args.name))
+        Console.info(f"Restarted '{args.name}'.")
+
+    def _cmd_run(self, args: argparse.Namespace) -> int:
+        cmd = args.command[1:] if args.command and args.command[0] == "--" else args.command
+        return self.app_runner.run(args.name, cmd or ["/bin/bash"], args.workdir, args.no_cwd, args.root)
+
+    def _cmd_shell(self, args: argparse.Namespace) -> int:
+        return self.app_runner.run(args.name, ["/bin/bash"], args.workdir, args.no_cwd, args.root)
+
+    def _cmd_customize(self, args: argparse.Namespace) -> None:
+        Console.info(f"Saved! Env '{args.name}' now uses '{self.app_runner.customize(args.name)}'.")
+
+    def _cmd_toolchains(self, _args: argparse.Namespace) -> None:
+        recipes = self.toolchains.discover()
+        if not recipes:
+            print(f"No toolchain recipes found. Add JSON files in {self.paths.user_toolchains_dir}")
+            return
+        rows = []
+        for name, path in sorted(recipes.items()):
+            data = self.toolchains.load_recipe(name) or {}
+            src = "user" if path.parent == self.paths.user_toolchains_dir else "builtin"
+            caches = ", ".join(c["name"] for c in data.get("caches", [])) or "-"
+            rows.append([name, src, caches, data.get("description", "")])
+        self._print_table([("TOOLCHAIN", 14), ("SOURCE", 10), ("CACHES", 22), ("DESCRIPTION", 0)], rows)
+        print(f"\nCustom recipes: {self.paths.user_toolchains_dir}\nShared caches:  {self.paths.cache_dir}")
+
+    def _cmd_bind(self, args: argparse.Namespace) -> None:
+        self.env_store.load(args.env)
+        real_cmd = args.command[1:] if args.command and args.command[0] == "--" else args.command
+        entry = self.binding_store.bind(args.alias, args.env, real_cmd or None)
+        Console.info(f"Bound '{entry.alias}' -> {' '.join(entry.command)} in env(s): [{', '.join(entry.envs)}]")
+
+    def _cmd_unbind(self, args: argparse.Namespace) -> None:
+        if remaining := self.binding_store.unbind(args.alias, args.env):
+            Console.info(f"Removed '{args.env}' from '{args.alias}'. Remaining: {', '.join(remaining.envs)}")
+        else:
+            Console.info(f"Removed binding '{args.alias}'.")
+
+    def _cmd_bindings(self, _args: argparse.Namespace) -> None:
+        bindings = self.binding_store.load_all()
+        if not bindings:
+            print("No command bindings configured. Bind one with: dbox bind <cmd> <env>")
+            return
+        rows = [[a, " ".join(e.command), ", ".join(e.envs)] for a, e in sorted(bindings.items())]
+        self._print_table([("COMMAND", 18), ("EXEC", 24), ("ENVIRONMENTS", 0)], rows)
+
+    @staticmethod
+    def _add_env_flags(p: argparse.ArgumentParser) -> None:
+        for flag, help_text in (
+            ("--tz", "Timezone (e.g. America/Los_Angeles)"),
+            ("--lang", "Locale (e.g. en_US.UTF-8)"),
+            ("--language", "LANGUAGE override"),
+            ("--proxy", "Upstream proxy (socks5://[user:pass@]host:port or 'none')"),
+            ("--dns", "Custom DNS IP (or 'auto')"),
+            ("--hostname", "Hostname fingerprint"),
+            ("--user", "Username inside sandbox"),
+            ("--machine-id", "32-hex /etc/machine-id fingerprint"),
+            ("--mac", "MAC address fingerprint"),
+            ("--cpus", "CPU core limit (0 to unset)"),
+            ("--memory", "Memory limit (0 to unset)"),
+            ("--shm-size", "/dev/shm size"),
+            ("--image", "Container image"),
+        ):
+            p.add_argument(flag, help=help_text)
+        p.add_argument("--socks-udp", choices=["udp", "tcp"], help="UDP relay mode")
+        for flag, help_text in (
+            ("--mount", "Extra bind mount (host:container[:ro])"),
+            ("--toolchain", "Host toolchain recipe (see `dbox toolchains`)"),
+            ("--tool", "Ad-hoc host command or path (read-only)"),
+            ("--env", "Extra env var (KEY=VALUE)"),
+        ):
+            p.add_argument(flag, action="append", help=help_text)
+        p.add_argument("--gui", dest="gui", action="store_true", default=None, help="Enable X11/Wayland GUI")
+        p.add_argument("--no-gui", dest="gui", action="store_false", help="Disable GUI")
+        p.add_argument("--mount-cwd", dest="mount_cwd", action="store_true", default=None, help="Auto-mount $PWD")
+        p.add_argument("--no-mount-cwd", dest="mount_cwd", action="store_false", help="Do not auto-mount $PWD")
+
+    @staticmethod
+    def _add_exec_flags(p: argparse.ArgumentParser) -> None:
+        p.add_argument("name", help="Environment name")
+        p.add_argument("-w", "--workdir", help="Host directory to mirror-mount")
+        p.add_argument("--no-cwd", action="store_true", help="Do not mount working directory")
+        p.add_argument("--root", action="store_true", help="Run as root inside sandbox")
+
+    def _build_parser(self) -> argparse.ArgumentParser:
+        parser = argparse.ArgumentParser(prog="dbox", description="Lightweight container sandbox & command router.")
+        sub = parser.add_subparsers(dest="subcmd", required=True)
+
+        p_init = sub.add_parser("init", help="Build base image")
+        p_init.add_argument("--no-cache", action="store_true")
+        p_init.add_argument("--base-image", help="Override base distro image")
+        p_init.set_defaults(handler=self._cmd_init)
+
+        p_sh = sub.add_parser("install-shell", help="Configure PATH in ~/.bashrc or ~/.zshrc")
+        p_sh.add_argument("--shell", choices=["bash", "zsh"])
+        p_sh.set_defaults(handler=self._cmd_install_shell)
+
+        for cmd_name, handler in (("create", self._cmd_create), ("set", self._cmd_set)):
+            p = sub.add_parser(cmd_name, help=f"{cmd_name.capitalize()} environment")
+            p.add_argument("name", help="Environment name")
+            self._add_env_flags(p)
+            if cmd_name == "set":
+                p.add_argument("--clear-mounts", action="store_true")
+                p.add_argument("--clear-tools", action="store_true")
+                p.add_argument("--unset-env", action="append")
+            p.set_defaults(handler=handler)
+
+        for cmd_name, handler in (
+            ("show", self._cmd_show), ("rm", self._cmd_rm),
+            ("start", self._cmd_start), ("restart", self._cmd_restart),
+            ("customize", self._cmd_customize),
+        ):
+            p = sub.add_parser(cmd_name, help=f"{cmd_name.capitalize()} environment")
+            p.add_argument("name", help="Environment name")
+            p.set_defaults(handler=handler)
+
+        sub.add_parser("ls", help="List environments").set_defaults(handler=self._cmd_ls)
+        sub.add_parser("toolchains", help="List toolchain recipes").set_defaults(handler=self._cmd_toolchains)
+        sub.add_parser("bindings", help="List command bindings").set_defaults(handler=self._cmd_bindings)
+
+        p_stop = sub.add_parser("stop", help="Stop environment(s)")
+        p_stop.add_argument("name", nargs="?")
+        p_stop.add_argument("--all", action="store_true")
+        p_stop.set_defaults(handler=self._cmd_stop)
+
+        p_run = sub.add_parser("run", help="Run command in environment")
+        self._add_exec_flags(p_run)
+        p_run.add_argument("command", nargs=argparse.REMAINDER)
+        p_run.set_defaults(handler=self._cmd_run)
+
+        p_shell = sub.add_parser("shell", help="Open interactive shell")
+        self._add_exec_flags(p_shell)
+        p_shell.set_defaults(handler=self._cmd_shell)
+
+        p_bind = sub.add_parser("bind", help="Bind command to environment")
+        p_bind.add_argument("alias")
+        p_bind.add_argument("env")
+        p_bind.add_argument("command", nargs=argparse.REMAINDER)
+        p_bind.set_defaults(handler=self._cmd_bind)
+
+        p_unbind = sub.add_parser("unbind", help="Unbind command")
+        p_unbind.add_argument("alias")
+        p_unbind.add_argument("env", nargs="?")
+        p_unbind.set_defaults(handler=self._cmd_unbind)
+
+        return parser

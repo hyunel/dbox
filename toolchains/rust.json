@@ -1,0 +1,13 @@
+{
+  "description": "Host Rustup & Cargo binaries",
+  "dirs": [
+    { "host": "~/.rustup", "target": "/opt/tools/rustup" },
+    { "host": "~/.cargo/bin", "target": "/opt/tools/cargo/bin" }
+  ],
+  "env": {
+    "RUSTUP_HOME": "/opt/tools/rustup"
+  },
+  "caches": [
+    { "name": "cargo", "target": "/var/cache/pkg/cargo", "env": "CARGO_HOME" }
+  ]
+}

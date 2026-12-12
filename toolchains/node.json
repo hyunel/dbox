@@ -1,0 +1,11 @@
+{
+  "description": "Active host Node.js installation (nvm or system)",
+  "prefix_from_bin": "node",
+  "fallback_glob": "~/.nvm/versions/node/*",
+  "target": "/opt/tools/node",
+  "caches": [
+    { "name": "npm", "target": "/var/cache/pkg/npm", "env": "npm_config_cache" },
+    { "name": "pnpm", "target": "/var/cache/pkg/pnpm", "env": "PNPM_STORE_DIR" },
+    { "name": "yarn", "target": "/var/cache/pkg/yarn", "env": "YARN_CACHE_FOLDER" }
+  ]
+}

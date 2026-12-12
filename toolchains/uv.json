@@ -1,0 +1,8 @@
+{
+  "description": "Host uv & uvx binaries",
+  "bins": ["uv", "uvx"],
+  "caches": [
+    { "name": "uv", "target": "/var/cache/pkg/uv", "env": "UV_CACHE_DIR" },
+    { "name": "pip", "target": "/var/cache/pkg/pip", "env": "PIP_CACHE_DIR" }
+  ]
+}

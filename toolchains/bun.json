@@ -1,0 +1,9 @@
+{
+  "description": "Host Bun binary directory",
+  "dirs": [
+    { "host": "~/.bun/bin", "target": "/opt/tools/bun/bin" }
+  ],
+  "caches": [
+    { "name": "bun", "target": "/var/cache/pkg/bun", "env": "BUN_INSTALL_CACHE_DIR" }
+  ]
+}
