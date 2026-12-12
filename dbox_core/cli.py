@@ -71,7 +71,15 @@ class DboxApp:
         init_script.write_text(
             'case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac\n'
             'mkdir -p "$HOME/.dbox/bin"\n'
-            'case ":$PATH:" in *":$HOME/.dbox/bin:"*) ;; *) export PATH="$HOME/.dbox/bin:$PATH" ;; esac\n',
+            '_dbox_new="$HOME/.dbox/bin"\n'
+            '_dbox_old="$PATH:"\n'
+            'while [ -n "$_dbox_old" ]; do\n'
+            '    _dbox_dir="${_dbox_old%%:*}"\n'
+            '    _dbox_old="${_dbox_old#*:}"\n'
+            '    [ -n "$_dbox_dir" ] && [ "$_dbox_dir" != "$HOME/.dbox/bin" ] && _dbox_new="$_dbox_new:$_dbox_dir"\n'
+            'done\n'
+            'export PATH="$_dbox_new"\n'
+            'unset _dbox_new _dbox_old _dbox_dir\n',
             encoding="utf-8",
         )
         shell_name = args.shell or Path(os.environ.get("SHELL", "/bin/bash")).name
