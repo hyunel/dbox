@@ -28,7 +28,7 @@ fi
 if [ -n "${_DNS}" ]; then
     printf 'nameserver %s\n' "${_DNS}" > /etc/resolv.conf
 elif [ "${_PROXY_MODE}" != "none" ]; then
-    printf 'nameserver 198.18.0.2\n' > /etc/resolv.conf
+    printf 'nameserver 10.255.0.2\n' > /etc/resolv.conf
 fi
 
 if ! getent group "${_GID}" >/dev/null 2>&1; then

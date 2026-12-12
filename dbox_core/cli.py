@@ -6,6 +6,10 @@ import os
 import sys
 from pathlib import Path
 
+from rich import box
+from rich.syntax import Syntax
+from rich.table import Table
+
 from .dispatcher import CommandDispatcher, EnvPicker
 from .models import Console, DboxError, EnvConfig
 from .runtime import AppContainerRunner, ContainerEngine, NetworkAnchorRunner
@@ -38,13 +42,13 @@ class DboxApp:
             return err.exit_code
 
     @staticmethod
-    def _print_table(headers: list[tuple[str, int]], rows: list[list[str]]) -> None:
-        fmt = " ".join(f"{{:<{w}}}" if w else "{}" for _, w in headers)
-        line = fmt.format(*(h for h, _ in headers))
-        print(line)
-        print("-" * len(line))
+    def _print_table(headers: list[tuple[str, str]], rows: list[list[str]]) -> None:
+        table = Table(box=box.SIMPLE_HEAVY, header_style="bold cyan", show_edge=False, pad_edge=False)
+        for title, style in headers:
+            table.add_column(title, style=style or None)
         for row in rows:
-            print(fmt.format(*row))
+            table.add_row(*row)
+        Console.out.print(table)
 
     def _cmd_init(self, args: argparse.Namespace) -> None:
         self.paths.ensure_all()
@@ -95,20 +99,29 @@ class DboxApp:
     def _cmd_show(self, args: argparse.Namespace) -> None:
         cfg = self.env_store.load(args.name)
         out = {**cfg.to_dict(), "_status": "running" if self.anchor.is_running(cfg.name) else "stopped", "_home_dir": str(self.env_store.home_dir(cfg.name))}
-        print(json.dumps(out, indent=2, ensure_ascii=False))
+        text = json.dumps(out, indent=2, ensure_ascii=False)
+        if sys.stdout.isatty():
+            Console.out.print(Syntax(text, "json", theme="monokai", background_color="default"))
+        else:
+            print(text)
 
     def _cmd_ls(self, _args: argparse.Namespace) -> None:
         names = self.env_store.list_names()
         if not names:
-            print("No environments configured. Create one with: dbox create <name> --tz ... --proxy ...")
+            Console.info("No environments configured. Create one with: dbox create <name> --tz ... --proxy ...")
             return
         bindings = self.binding_store.load_all()
         rows = []
         for name in names:
             cfg = self.env_store.load(name)
-            bound = ", ".join(a for a, e in bindings.items() if name in e.envs) or "-"
-            rows.append([name, "running" if self.anchor.is_running(name) else "stopped", cfg.locale.tz, cfg.locale.lang, cfg.proxy.raw, cfg.fingerprint.hostname, bound])
-        self._print_table([("ENV", 16), ("STATE", 9), ("TZ", 20), ("LANG", 13), ("PROXY", 26), ("HOSTNAME", 12), ("BOUND CMDS", 0)], rows)
+            running = self.anchor.is_running(name)
+            state = "[green]● running[/green]" if running else "[dim]○ stopped[/dim]"
+            bound = ", ".join(a for a, e in bindings.items() if name in e.envs) or "[dim]-[/dim]"
+            rows.append([name, state, cfg.locale.tz, cfg.locale.lang, cfg.proxy.raw, cfg.fingerprint.hostname, bound])
+        self._print_table(
+            [("ENV", "bold"), ("STATE", ""), ("TZ", ""), ("LANG", ""), ("PROXY", "dim"), ("HOSTNAME", ""), ("BOUND CMDS", "yellow")],
+            rows,
+        )
 
     def _cmd_rm(self, args: argparse.Namespace) -> None:
         cfg = self.env_store.load(args.name)
@@ -153,16 +166,16 @@ class DboxApp:
     def _cmd_toolchains(self, _args: argparse.Namespace) -> None:
         recipes = self.toolchains.discover()
         if not recipes:
-            print(f"No toolchain recipes found. Add JSON files in {self.paths.user_toolchains_dir}")
+            Console.info(f"No toolchain recipes found. Add JSON files in {self.paths.user_toolchains_dir}")
             return
         rows = []
         for name, path in sorted(recipes.items()):
             data = self.toolchains.load_recipe(name) or {}
-            src = "user" if path.parent == self.paths.user_toolchains_dir else "builtin"
-            caches = ", ".join(c["name"] for c in data.get("caches", [])) or "-"
+            src = "[green]user[/green]" if path.parent == self.paths.user_toolchains_dir else "[dim]builtin[/dim]"
+            caches = ", ".join(c["name"] for c in data.get("caches", [])) or "[dim]-[/dim]"
             rows.append([name, src, caches, data.get("description", "")])
-        self._print_table([("TOOLCHAIN", 14), ("SOURCE", 10), ("CACHES", 22), ("DESCRIPTION", 0)], rows)
-        print(f"\nCustom recipes: {self.paths.user_toolchains_dir}\nShared caches:  {self.paths.cache_dir}")
+        self._print_table([("TOOLCHAIN", "bold"), ("SOURCE", ""), ("CACHES", "cyan"), ("DESCRIPTION", "")], rows)
+        Console.out.print(f"[dim]Custom recipes:[/dim] {self.paths.user_toolchains_dir}\n[dim]Shared caches: [/dim] {self.paths.cache_dir}")
 
     def _cmd_bind(self, args: argparse.Namespace) -> None:
         self.env_store.load(args.env)
@@ -179,10 +192,10 @@ class DboxApp:
     def _cmd_bindings(self, _args: argparse.Namespace) -> None:
         bindings = self.binding_store.load_all()
         if not bindings:
-            print("No command bindings configured. Bind one with: dbox bind <cmd> <env>")
+            Console.info("No command bindings configured. Bind one with: dbox bind <cmd> <env>")
             return
         rows = [[a, " ".join(e.command), ", ".join(e.envs)] for a, e in sorted(bindings.items())]
-        self._print_table([("COMMAND", 18), ("EXEC", 24), ("ENVIRONMENTS", 0)], rows)
+        self._print_table([("COMMAND", "bold yellow"), ("EXEC", ""), ("ENVIRONMENTS", "cyan")], rows)
 
     @staticmethod
     def _add_env_flags(p: argparse.ArgumentParser) -> None:

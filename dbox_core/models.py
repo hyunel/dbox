@@ -4,10 +4,12 @@ import argparse
 import random
 import re
 import secrets
-import sys
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlparse
+
+from rich.console import Console as RichConsole
+from rich.markup import escape
 
 
 class DboxError(Exception):
@@ -18,17 +20,20 @@ class DboxError(Exception):
 
 
 class Console:
-    @staticmethod
-    def info(msg: str) -> None:
-        print(f"\033[36m[dbox]\033[0m {msg}", file=sys.stderr)
+    out = RichConsole()
+    err = RichConsole(stderr=True)
 
-    @staticmethod
-    def warn(msg: str) -> None:
-        print(f"\033[33m[dbox] warn:\033[0m {msg}", file=sys.stderr)
+    @classmethod
+    def info(cls, msg: str) -> None:
+        cls.err.print(f"[bold cyan][dbox][/bold cyan] {escape(msg)}")
 
-    @staticmethod
-    def error(msg: str) -> None:
-        print(f"\033[31m[dbox] error:\033[0m {msg}", file=sys.stderr)
+    @classmethod
+    def warn(cls, msg: str) -> None:
+        cls.err.print(f"[bold yellow][dbox] warn:[/bold yellow] {escape(msg)}")
+
+    @classmethod
+    def error(cls, msg: str) -> None:
+        cls.err.print(f"[bold red][dbox] error:[/bold red] {escape(msg)}")
 
 
 @dataclass

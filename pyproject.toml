@@ -1,0 +1,19 @@
+[project]
+name = "dbox"
+version = "0.1.0"
+description = "Lightweight isolated container sandboxes with forced proxying and multi-env command routing."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "rich>=13.9.0",
+]
+
+[project.scripts]
+dbox = "dbox_core.__main__:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["dbox_core"]

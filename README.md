@@ -32,10 +32,11 @@
 
 ## Quickstart
 
-**Requirements:** Python 3.10+ and **Docker** or **Podman** (Linux / macOS).
+**Requirements:** `uv` (Python 3.10+) and **Docker** or **Podman** (Linux / macOS).
 
 ```bash
-# 1. Install CLI & shell integration (bash / zsh)
+# 1. Install dependencies, CLI & shell integration (bash / zsh)
+uv sync
 ln -sfn "$(pwd)/dbox" ~/.local/bin/dbox
 dbox install-shell
 source ~/.bashrc   # or: source ~/.zshrc

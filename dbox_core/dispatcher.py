@@ -3,6 +3,10 @@ from __future__ import annotations
 import os
 import sys
 
+from rich import box
+from rich.console import Console as RichConsole
+from rich.table import Table
+
 from .models import DboxError
 from .runtime import AppContainerRunner, NetworkAnchorRunner
 from .store import BindingStore, EnvStore
@@ -32,20 +36,30 @@ class EnvPicker:
                 "but no TTY is available. Set DBOX_ENV=<name> to select one."
             ) from exc
 
+        tty = RichConsole(file=tty_out, force_terminal=True)
         try:
-            tty_out.write(
-                f"\n\033[1;36m[dbox]\033[0m Select environment for '\033[1m{alias}\033[0m':\n"
+            table = Table(
+                title=f"[bold cyan][dbox][/bold cyan] Select environment for [bold]{alias}[/bold]",
+                title_justify="left",
+                box=box.ROUNDED,
+                border_style="dim",
+                header_style="bold dim",
             )
+            table.add_column("#", style="bold yellow", justify="right")
+            table.add_column("ENV", style="bold")
+            table.add_column("TZ")
+            table.add_column("LANG")
+            table.add_column("PROXY", style="dim")
+
             for idx, name in enumerate(envs, 1):
                 cfg = self.env_store.load(name)
-                state = "●" if self.anchor.is_running(name) else "○"
-                tty_out.write(
-                    f"  \033[1;33m{idx})\033[0m {state} \033[1m{name:<14}\033[0m "
-                    f"tz={cfg.locale.tz:<19} lang={cfg.locale.lang:<11} "
-                    f"proxy={cfg.proxy.raw}\n"
-                )
+                dot = "[green]●[/green]" if self.anchor.is_running(name) else "[dim]○[/dim]"
+                table.add_row(str(idx), f"{dot} {name}", cfg.locale.tz, cfg.locale.lang, cfg.proxy.raw)
+
+            tty.print()
+            tty.print(table)
             while True:
-                tty_out.write(f"Choice [1-{len(envs)}, default 1, q to cancel]: ")
+                tty.print(f"[dim]Choice [1-{len(envs)}, default 1, q to cancel]:[/dim] ", end="")
                 tty_out.flush()
                 line = tty_in.readline()
                 if not line:
@@ -55,13 +69,11 @@ class EnvPicker:
                     sys.exit(130)
                 if ans == "":
                     return envs[0]
-                if ans.isdigit():
-                    n = int(ans)
-                    if 1 <= n <= len(envs):
-                        return envs[n - 1]
+                if ans.isdigit() and 1 <= int(ans) <= len(envs):
+                    return envs[int(ans) - 1]
                 if ans in envs:
                     return ans
-                tty_out.write("Invalid selection, try again.\n")
+                tty.print("[red]Invalid selection, try again.[/red]")
         except KeyboardInterrupt:
             tty_out.write("\n")
             sys.exit(130)

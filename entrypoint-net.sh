@@ -53,7 +53,7 @@ cat > /tmp/hev.yml <<EOF
 tunnel:
   name: tun0
   mtu: ${DBOX_MTU:-8500}
-  ipv4: 198.18.0.1
+  ipv4: 10.255.0.1
 
 socks5:
   port: ${SOCKS_PORT}
@@ -71,7 +71,7 @@ fi
 cat >> /tmp/hev.yml <<EOF
 
 mapdns:
-  address: 198.18.0.2
+  address: 10.255.0.2
   port: 53
   network: 198.18.0.0
   netmask: 255.254.0.0
