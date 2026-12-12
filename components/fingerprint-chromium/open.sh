@@ -19,6 +19,9 @@ SHORT_LANG="${DEFAULT_BCP%%-*}"
 LANG_CODE="${LANG_CODE:-${DEFAULT_BCP}}"
 ACCEPT_LANG="${ACCEPT_LANG:-${LANG_CODE},${SHORT_LANG};q=0.9,en;q=0.8}"
 
+export LIBGL_ALWAYS_SOFTWARE=1
+unset GTK_MODULES
+
 ARGS=(
     "--fingerprint=${SEED}"
     "--user-data-dir=${HOME}/.config/fingerprint-chromium"
@@ -26,6 +29,8 @@ ARGS=(
     "--accept-lang=${ACCEPT_LANG}"
     "--disable-non-proxied-udp"
     "--ozone-platform-hint=auto"
+    "--use-gl=angle"
+    "--use-angle=swiftshader"
     "--password-store=basic"
     "--no-sandbox"
     "--no-first-run"
