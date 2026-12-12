@@ -17,8 +17,14 @@ from .store import DboxPaths
 
 class HostLocator:
     @staticmethod
-    def find_command(name: str) -> Path | None:
-        found = shutil.which(name)
+    def find_command(name: str, exclude_dir: Path | None = None) -> Path | None:
+        # Exclude ~/.dbox/bin so bound command shims never resolve to themselves
+        excluded = (exclude_dir or DboxPaths.default().bin_dir).resolve()
+        path_entries = [
+            p for p in os.environ.get("PATH", "").split(os.pathsep)
+            if p and Path(os.path.expanduser(p)).resolve() != excluded
+        ]
+        found = shutil.which(name, path=os.pathsep.join(path_entries))
         if found:
             return Path(found).resolve()
         local_candidate = Path.home() / ".local" / "bin" / name
