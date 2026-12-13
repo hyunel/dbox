@@ -41,12 +41,26 @@ class DboxApp:
             if len(argv) == 4 and argv[0] == "_bridge":
                 UnixSocketProxyTransport.serve_bridge(argv[1], argv[2], int(argv[3]))
                 return 0
-            args = self._build_parser().parse_args(argv)
+            args = self._build_parser().parse_args(self._normalize_argv(argv))
             rc = args.handler(args)
             return rc if isinstance(rc, int) else 0
         except DboxError as err:
             Console.error(err.message)
             return err.exit_code
+
+    @staticmethod
+    def _normalize_argv(argv: list[str]) -> list[str]:
+        # Allow `--preset -name` without requiring `--preset=-name`
+        out: list[str] = []
+        i = 0
+        while i < len(argv):
+            if argv[i] == "--preset" and i + 1 < len(argv) and argv[i + 1].startswith("-") and not argv[i + 1].startswith("--"):
+                out.append(f"--preset={argv[i + 1]}")
+                i += 2
+            else:
+                out.append(argv[i])
+                i += 1
+        return out
 
     @staticmethod
     def _print_table(headers: list[tuple[str, str]], rows: list[list[str]]) -> None:
@@ -105,13 +119,13 @@ class DboxApp:
         if self.env_store.exists(args.name):
             raise DboxError(f"Environment '{args.name}' already exists. Use `dbox set {args.name}` to modify it.")
         cfg = EnvConfig(name=args.name, image=self.paths.base_image)
-        cfg.apply_cli_args(args)
+        cfg.apply_cli_args(args, sorted(self.presets.discover().keys()))
         self.env_store.save(cfg)
         Console.info(f"Created env '{cfg.name}' (tz={cfg.locale.tz}, lang={cfg.locale.lang}, proxy={cfg.proxy.raw})")
 
     def _cmd_set(self, args: argparse.Namespace) -> None:
         cfg = self.env_store.load(args.name)
-        cfg.apply_cli_args(args)
+        cfg.apply_cli_args(args, sorted(self.presets.discover().keys()))
         self.env_store.save(cfg)
         if self.anchor.is_running(cfg.name):
             self.anchor.restart(cfg)
@@ -269,7 +283,7 @@ class DboxApp:
         p.add_argument("--socks-udp", choices=["udp", "tcp"], help="UDP relay mode")
         for flag, help_text in (
             ("--mount", "Extra bind mount (host:container[:ro])"),
-            ("--preset", "Mount/env preset (see `dbox presets`)"),
+            ("--preset", "Mount/env preset: <name>, -<name>, *, or none (see `dbox presets`)"),
             ("--tool", "Ad-hoc host command or path (read-only)"),
             ("--env", "Extra env var (KEY=VALUE)"),
         ):

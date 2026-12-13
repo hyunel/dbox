@@ -184,7 +184,7 @@ class EnvConfig:
             "mount_cwd": self.mount_cwd,
         }
 
-    def apply_cli_args(self, args: argparse.Namespace) -> None:
+    def apply_cli_args(self, args: argparse.Namespace, available_presets: list[str] | None = None) -> None:
         if args.tz is not None:
             self.locale.tz = args.tz
         if args.lang is not None:
@@ -224,9 +224,23 @@ class EnvConfig:
         if getattr(args, "clear_tools", False):
             self.presets.clear()
             self.tools.clear()
-        if args.preset and self.presets == ["*"]:
-            self.presets.clear()
-        for arg_name, target in (("mount", self.mounts), ("preset", self.presets), ("tool", self.tools)):
+        for item in args.preset or []:
+            if item.lower() == "none":
+                self.presets.clear()
+            elif item.startswith("-"):
+                if any(p in ("*", "all") for p in self.presets):
+                    self.presets = list(available_presets or [])
+                name = item[1:]
+                if name in self.presets:
+                    self.presets.remove(name)
+            elif item in ("*", "all"):
+                self.presets = ["*"]
+            else:
+                if any(p in ("*", "all") for p in self.presets):
+                    self.presets.clear()
+                if item not in self.presets:
+                    self.presets.append(item)
+        for arg_name, target in (("mount", self.mounts), ("tool", self.tools)):
             for item in getattr(args, arg_name) or []:
                 if item not in target:
                     target.append(item)
