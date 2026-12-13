@@ -32,19 +32,18 @@
 
 ## Quickstart
 
-**Requirements:** `uv` (Python 3.10+) and **Docker** or **Podman** (Linux / macOS).
+**Requirements:** **Docker** or **Podman** (Linux / macOS), and Python 3.10+ (or `uv`).
 
 ```bash
-# 1. Install dependencies, CLI & shell integration (bash / zsh)
-uv sync
-ln -sfn "$(pwd)/dbox" ~/.local/bin/dbox
-dbox install-shell
+# 1. Install (or: update / uninstall)
+curl -fsSL https://raw.githubusercontent.com/hyunel/dbox/main/install.sh | bash
 source ~/.bashrc   # or: source ~/.zshrc
 
-# 2. Build base image once
-dbox init
+# Update / Uninstall anytime:
+# curl -fsSL https://raw.githubusercontent.com/hyunel/dbox/main/install.sh | bash -s -- update
+# curl -fsSL https://raw.githubusercontent.com/hyunel/dbox/main/install.sh | bash -s -- uninstall [--purge]
 
-# 3. Create isolated environments
+# 2. Create isolated environments
 dbox create us \
   --tz America/Los_Angeles \
   --lang en_US.UTF-8 \
@@ -59,12 +58,12 @@ dbox create jp \
   --proxy socks5://127.0.0.1:7891 \
   --preset node --preset uv
 
-# 4. Bind any command & run
+# 3. Bind any command & run
 dbox bind curl us
 dbox bind curl jp
 
 cd ~/workspace
-curl -s https://ipinfo.io/timezone               # interactive picker
+curl -s https://ipinfo.io/timezone               # interactive picker (0 = host)
 DBOX_ENV=us curl -s https://ipinfo.io/timezone   # direct override
 ```
 

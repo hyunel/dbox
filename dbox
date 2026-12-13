@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
 DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
-if [ -x "$DIR/.venv/bin/python" ]; then
-    exec "$DIR/.venv/bin/python" -m dbox_core "$@"
-fi
-exec uv run --quiet --project "$DIR" python -m dbox_core "$@"
+PYTHONPATH="$DIR${PYTHONPATH:+:$PYTHONPATH}" exec "$DIR/.venv/bin/python" -m dbox_core "$@"
